@@ -153,13 +153,8 @@ const PoolCard: React.FC<{ pool: Pool; balance: number }> = ({ pool, balance }) 
     >
       {/* Card Header */}
       <div
+        className="earn-pool-header"
         onClick={() => setExpanded((e) => !e)}
-        style={{
-          padding: "16px 20px",
-          display: "flex",
-          alignItems: "center",
-          gap: "14px",
-        }}
       >
         {/* Icon */}
         <div
@@ -206,7 +201,7 @@ const PoolCard: React.FC<{ pool: Pool; balance: number }> = ({ pool, balance }) 
         </div>
 
         {/* Stats */}
-        <div style={{ display: "flex", gap: "28px", alignItems: "center", flexShrink: 0 }}>
+        <div className="earn-pool-stats">
           <div style={{ textAlign: "center" }}>
             <div style={{ fontFamily: "var(--font-mono)", fontSize: "17px", fontWeight: 700, color: "var(--up)" }}>{pool.apy}</div>
             <div style={{ fontFamily: "var(--font-sans)", fontSize: "10px", fontWeight: 600, color: "var(--mute)", marginTop: "2px", letterSpacing: "0.04em" }}>APY</div>
@@ -385,7 +380,7 @@ export const EarnPage: React.FC<EarnPageProps> = ({ balance }) => {
   );
 
   return (
-    <div style={{ padding: "24px", background: "var(--bg)", minHeight: "calc(100vh - 120px)", maxWidth: "1500px", margin: "0 auto" }}>
+    <div className="account-content" style={{ background: "var(--bg)", minHeight: "calc(100vh - 120px)", maxWidth: "1500px", margin: "0 auto" }}>
       
       {/* Page Header */}
       <div style={{ marginBottom: "24px" }}>
@@ -431,7 +426,7 @@ export const EarnPage: React.FC<EarnPageProps> = ({ balance }) => {
       </div>
 
       {/* Filters */}
-      <div style={{ display: "flex", gap: "8px", marginBottom: "16px", alignItems: "center" }}>
+      <div className="earn-filters" style={{ display: "flex", gap: "8px", marginBottom: "16px", alignItems: "center" }}>
         <span style={{ fontFamily: "var(--font-sans)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.04em", marginRight: "4px", color: "var(--mute)" }}>RISK:</span>
         {(["ALL", "LOW", "MEDIUM", "HIGH"] as const).map((r) => (
           <button
@@ -452,7 +447,7 @@ export const EarnPage: React.FC<EarnPageProps> = ({ balance }) => {
             {r}
           </button>
         ))}
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "8px" }}>
+        <div className="earn-sort" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <span style={{ fontFamily: "var(--font-sans)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.04em", color: "var(--mute)" }}>SORT:</span>
           <button
             style={{

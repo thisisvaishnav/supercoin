@@ -1,6 +1,6 @@
 // src/App.tsx - Supercoin Exchange App Component
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth, useUser } from "@clerk/react";
 import { Header, Footer } from "./components/Layout.js";
 import type { Page } from "./components/Layout.js";
@@ -39,73 +39,72 @@ const TradingDashboard: React.FC<TradingDashboardProps> = ({
   onDepositSuccess,
 }) => {
   const [mobileTab, setMobileTab] = useState<MobileTab>("all");
+  const dashboard = useRef<HTMLElement>(null);
+
+  function selectMobileView(view: MobileTab) {
+    if (view === mobileTab) return;
+    setMobileTab(view);
+    const panel = dashboard.current;
+    if (panel && panel.getBoundingClientRect().top < 56) {
+      panel.scrollIntoView({ block: "start" });
+    }
+  }
 
   return (
     <>
-      {/* Mobile-only Segmented Subnav (Figma 13: Hierarchy, Proportion, White Space) */}
-      <nav className="mobile-view-tabs" role="tablist" aria-label="Mobile View Selection">
+      <nav className="mobile-view-tabs" aria-label="Trading views">
         {(
           [
             { id: "all", label: "All" },
             { id: "chart", label: "Chart" },
-            { id: "ticket", label: "Trade" },
+            { id: "ticket", label: "Ticket" },
             { id: "book", label: "Book" },
             { id: "positions", label: "Positions" },
           ] as const
-        ).map((t) => (
+        ).map(({ id, label }) => (
           <button
-            key={t.id}
-            role="tab"
-            aria-selected={mobileTab === t.id}
-            onClick={() => setMobileTab(t.id)}
+            key={id}
+            type="button"
+            aria-pressed={mobileTab === id}
+            aria-controls="trading-dashboard"
+            onClick={() => selectMobileView(id)}
             className="mobile-tab-btn"
           >
-            {t.label}
+            {label}
           </button>
         ))}
       </nav>
 
-      <main className="supercoin-dashboard">
-        {/* Left Column: Candlestick Chart & Positions/Balances */}
-        {(mobileTab === "all" || mobileTab === "chart" || mobileTab === "positions") && (
-          <div className="col-chart">
-            {(mobileTab === "all" || mobileTab === "chart") && (
-              <PriceChart currentPrice={currentPrice} symbol="BTCUSDT" />
-            )}
-            {(mobileTab === "all" || mobileTab === "positions") && (
-              <PositionsTable
-                balance={balance}
-                positions={positions}
-                pnlUpdates={pnlUpdates}
-                onRefreshNeeded={onOrderSuccess}
-                onDepositSuccess={onDepositSuccess}
-              />
-            )}
+      <main id="trading-dashboard" ref={dashboard} className="supercoin-dashboard" data-mobile-view={mobileTab}>
+        <div className="col-chart">
+          <div className="trade-chart-panel">
+            <PriceChart currentPrice={currentPrice} symbol="BTCUSDT" />
           </div>
-        )}
-
-        {/* Middle Column: Order Book */}
-        {(mobileTab === "all" || mobileTab === "book") && (
-          <div className="col-book">
-            <OrderBook
-              symbol="BTCUSDT"
-              currentPrice={currentPrice}
-              refreshTrigger={refreshTrigger}
-            />
-          </div>
-        )}
-
-        {/* Right Column: Order Ticket */}
-        {(mobileTab === "all" || mobileTab === "ticket") && (
-          <div className="col-ticket">
-            <OrderForm
+          <div className="trade-positions-panel">
+            <PositionsTable
               balance={balance}
-              currentPrice={currentPrice}
-              onOrderSuccess={onOrderSuccess}
+              positions={positions}
+              pnlUpdates={pnlUpdates}
+              onRefreshNeeded={onOrderSuccess}
               onDepositSuccess={onDepositSuccess}
             />
           </div>
-        )}
+        </div>
+        <div className="col-book">
+          <OrderBook
+            symbol="BTCUSDT"
+            currentPrice={currentPrice}
+            refreshTrigger={refreshTrigger}
+          />
+        </div>
+        <div className="col-ticket">
+          <OrderForm
+            balance={balance}
+            currentPrice={currentPrice}
+            onOrderSuccess={onOrderSuccess}
+            onDepositSuccess={onDepositSuccess}
+          />
+        </div>
       </main>
     </>
   );
@@ -260,14 +259,14 @@ function AppWithClerk() {
 
       {/* Page: Portfolio */}
       {activePage === "portfolio" && (
-        <main style={{ maxWidth: "1500px", margin: "0 auto", padding: "24px", width: "100%" }}>
+        <main className="account-page">
           <PortfolioPage balance={balance} positions={positions} pnlUpdates={pnlUpdates} />
         </main>
       )}
 
       {/* Page: Earn */}
       {activePage === "earn" && (
-        <main style={{ maxWidth: "1500px", margin: "0 auto", padding: "24px", width: "100%" }}>
+        <main className="account-page">
           <EarnPage balance={balance} onDepositSuccess={handleDepositSuccess} />
         </main>
       )}
@@ -413,13 +412,13 @@ function AppLegacy() {
       )}
 
       {activePage === "portfolio" && (
-        <main style={{ maxWidth: "1500px", margin: "0 auto", padding: "24px", width: "100%" }}>
+        <main className="account-page">
           <PortfolioPage balance={balance} positions={positions} pnlUpdates={pnlUpdates} />
         </main>
       )}
 
       {activePage === "earn" && (
-        <main style={{ maxWidth: "1500px", margin: "0 auto", padding: "24px", width: "100%" }}>
+        <main className="account-page">
           <EarnPage balance={balance} onDepositSuccess={handleDepositSuccess} />
         </main>
       )}

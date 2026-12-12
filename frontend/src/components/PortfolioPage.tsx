@@ -148,10 +148,10 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ balance, positions
   ];
 
   return (
-    <div style={{ padding: "24px", background: "var(--bg)", minHeight: "calc(100vh - 120px)", maxWidth: "1500px", margin: "0 auto" }}>
+    <div className="account-content" style={{ background: "var(--bg)", minHeight: "calc(100vh - 120px)", maxWidth: "1500px", margin: "0 auto" }}>
 
       {/* Page Header */}
-      <div style={{ marginBottom: "24px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div className="portfolio-heading" style={{ marginBottom: "24px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div>
           <h1 style={{ fontFamily: "var(--font-sans)", fontSize: "20px", fontWeight: 700, letterSpacing: "-0.01em", marginBottom: "4px" }}>
             MY PORTFOLIO
@@ -179,7 +179,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ balance, positions
       </div>
 
       {/* Top KPI Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "24px" }}>
+      <div className="portfolio-metrics" style={{ display: "grid", gap: "16px", marginBottom: "24px" }}>
         {[
           {
             icon: <Wallet size={18} />,
@@ -235,7 +235,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ balance, positions
       </div>
 
       {/* Middle Section: Chart + Pie */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "16px", marginBottom: "24px" }}>
+      <div className="portfolio-charts" style={{ display: "grid", gap: "16px", marginBottom: "24px" }}>
 
         {/* Equity Chart */}
         <div style={{ padding: "20px", background: "var(--surface)", border: "1px solid var(--ink)", borderRadius: "2px" }}>
@@ -270,7 +270,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ balance, positions
               );
             })}
           </div>
-          <div style={{ marginTop: "14px", display: "flex", gap: "20px", fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--mute)", borderTop: "1px solid var(--line)", paddingTop: "10px" }}>
+          <div className="portfolio-chart-summary" style={{ marginTop: "14px", display: "flex", fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--mute)", borderTop: "1px solid var(--line)", paddingTop: "10px" }}>
             <span>Start: <b style={{ color: "var(--ink)" }}>${startVal.toLocaleString()}</b></span>
             <span>Current: <b style={{ color: "var(--up)" }}>${totalEquity.toLocaleString(undefined, { maximumFractionDigits: 0 })}</b></span>
             <span>Change: <b style={{ color: pctChange >= 0 ? "var(--up)" : "var(--down)" }}>{pctChange >= 0 ? "+" : ""}{pctChange.toFixed(2)}%</b></span>

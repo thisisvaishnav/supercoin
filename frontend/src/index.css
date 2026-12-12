@@ -297,22 +297,21 @@ nav.header-nav .nav-link[aria-current="page"] {
 
 @media (max-width: 767px) {
   .mobile-view-tabs {
-    display: flex;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.35fr);
     background: var(--surface);
     border-bottom: 1px solid var(--line);
-    padding: 6px 12px;
-    gap: 6px;
+    padding: 6px 8px;
+    gap: 4px;
     position: sticky;
-    top: 75px;
+    top: 0;
     z-index: 40;
-    -webkit-overflow-scrolling: touch;
   }
 
   .mobile-tab-btn {
-    flex: 1;
-    min-width: 58px;
-    padding: 6px 8px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 2px;
     font-size: 12px;
     font-weight: 600;
     font-family: var(--font-sans);
@@ -325,7 +324,7 @@ nav.header-nav .nav-link[aria-current="page"] {
     transition: all 0.15s ease;
   }
 
-  .mobile-tab-btn[aria-selected="true"] {
+  .mobile-tab-btn[aria-pressed="true"] {
     background: var(--ink);
     color: var(--surface);
     border-color: var(--ink);
@@ -1200,4 +1199,174 @@ footer.supercoin-footer {
 
 .status-dot.connecting {
   background: #ff9800;
+}
+
+.account-page {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 24px;
+  width: 100%;
+}
+
+.account-content {
+  padding: 24px;
+}
+
+.portfolio-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.portfolio-charts {
+  grid-template-columns: 1fr auto;
+}
+
+.portfolio-chart-summary {
+  gap: 20px;
+}
+
+.earn-sort {
+  margin-left: auto;
+}
+
+.earn-pool-header {
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.earn-pool-stats {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  header.supercoin-header:has(+ .mobile-view-tabs) {
+    position: static;
+  }
+
+  .header-top-row,
+  .header-right {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .header-right,
+  .header-right .user-menu {
+    min-width: 0;
+  }
+
+  .header-right .user-name {
+    max-width: 9ch;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .header-right .balance-badge {
+    padding-inline: 6px;
+  }
+
+  .header-right .badge-label {
+    display: none;
+  }
+
+  main.supercoin-dashboard {
+    min-height: 0;
+    scroll-margin-top: 57px;
+  }
+
+  .col-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .supercoin-dashboard[data-mobile-view="chart"] :is(.trade-positions-panel, .col-book, .col-ticket),
+  .supercoin-dashboard[data-mobile-view="positions"] :is(.trade-chart-panel, .col-book, .col-ticket),
+  .supercoin-dashboard[data-mobile-view="book"] :is(.col-chart, .col-ticket),
+  .supercoin-dashboard[data-mobile-view="ticket"] :is(.col-chart, .col-book) {
+    display: none;
+  }
+
+  .supercoin-dashboard .supercoin-card {
+    padding: 12px;
+  }
+
+  .chart-controls-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .timeframe-group {
+    flex-wrap: wrap;
+  }
+
+  .tf-button,
+  .tab-pill {
+    min-height: 36px;
+  }
+
+  .order-ticket-card :is(.side-btn, .type-btn, .percent-chip, .submit-order-btn),
+  .order-ticket-card .input-affix-container {
+    min-height: 44px;
+  }
+
+  .order-ticket-card .text-input {
+    min-width: 0;
+    font-size: 16px;
+  }
+
+  .order-ticket-card .summary-row {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+
+  .account-page {
+    padding: 0;
+  }
+
+  .account-page .account-content {
+    padding: 12px;
+  }
+
+  .portfolio-heading,
+  .portfolio-chart-summary {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .portfolio-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+  }
+
+  .portfolio-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .earn-filters {
+    flex-wrap: wrap;
+  }
+
+  .earn-filters button {
+    min-height: 36px;
+  }
+
+  .earn-filters .earn-sort {
+    margin-left: 0;
+  }
+
+  .earn-pool-header {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+
+  .earn-pool-stats {
+    display: grid;
+    flex-basis: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+    gap: 6px;
+  }
 }
