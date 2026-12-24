@@ -154,7 +154,7 @@ async function executeDirect(
 
       case "get_order": {
         const orderId = Number(payload.orderId);
-        const order = await prisma.order.findUnique({ where: { id: orderId } });
+        const order = await prisma.order.findFirst({ where: { id: orderId, userId } });
         if (!order) {
           return { correlationId, ok: false, error: "Order not found" };
         }
@@ -163,22 +163,27 @@ async function executeDirect(
 
       case "cancel_order": {
         const orderId = Number(payload.orderId);
-        const order = await prisma.order.findUnique({ where: { id: orderId } });
-        if (!order || order.status !== "OPEN") {
-          return { correlationId, ok: false, error: "Order not found or not open" };
-        }
-
-        await prisma.order.update({
-          where: { id: orderId },
-          data: { status: "CANCELLED" },
-        });
-
-        if (order.side === "BUY" && order.price) {
-          const refund = (order.qty - order.filledQty) * order.price;
-          await prisma.balance.update({
-            where: { userId: order.userId },
-            data: { usd: { increment: refund } },
+        const cancelled = await prisma.$transaction(async (tx) => {
+          const order = await tx.order.findFirst({
+            where: { id: orderId, userId, status: "OPEN" },
           });
+          if (!order) return false;
+          const updated = await tx.order.updateMany({
+            where: { id: orderId, userId, status: "OPEN" },
+            data: { status: "CANCELLED" },
+          });
+          if (updated.count !== 1) return false;
+          if (order.side === "BUY" && order.price != null) {
+            const refund = (order.qty - order.filledQty) * order.price;
+            await tx.balance.update({
+              where: { userId },
+              data: { usd: { increment: refund } },
+            });
+          }
+          return true;
+        });
+        if (!cancelled) {
+          return { correlationId, ok: false, error: "Order not found or not open" };
         }
         return {
           correlationId,
