@@ -44,7 +44,7 @@ export async function connectRedis(): Promise<void> {
     redisAvailable = true;
     console.log("[EngineClient] Connected to Redis successfully.");
   } catch (err) {
-    console.warn("[EngineClient] Redis connection failed, falling back to direct serverless mode:", (err as Error).message);
+    console.warn("[EngineClient] Redis connection failed; engine commands unavailable:", (err as Error).message);
     redisAvailable = false;
   }
 }
@@ -321,34 +321,41 @@ export async function sendToEngine(
   type: EngineCommandType,
   payload: Record<string, unknown>
 ): Promise<EngineResponse> {
-  // If Redis is active, attempt to dispatch through the queue
-  if (redisAvailable && publisher) {
-    try {
-      const correlationId = crypto.randomUUID();
-      const responsePromise = waitForEngineResponse(
-        correlationId,
-        env.engineTimeoutMs
-      );
-
-      const message: EngineRequest = {
-        correlationId,
-        responseQueue: env.responseQueue,
-        type,
-        payload,
-      };
-
-      await publisher.lPush(env.incomingQueue, JSON.stringify(message));
-      return await responsePromise;
-    } catch (err) {
-      console.warn(
-        `[EngineClient] Failed to dispatch via Redis queue, falling back to direct execution:`,
-        (err as Error).message
-      );
-    }
+  if (!env.redisUrl) {
+    return executeDirect(type, payload);
   }
 
-  // Fallback / Serverless direct execution
-  return executeDirect(type, payload);
+  const correlationId = crypto.randomUUID();
+  if (!redisAvailable || !publisher) {
+    return { correlationId, ok: false, error: "ENGINE_UNAVAILABLE" };
+  }
+
+  const responsePromise = waitForEngineResponse(correlationId, env.engineTimeoutMs);
+  const message: EngineRequest = {
+    correlationId,
+    responseQueue: env.responseQueue,
+    type,
+    payload,
+  };
+
+  try {
+    const [, response] = await Promise.all([
+      publisher.lPush(env.incomingQueue, JSON.stringify(message)),
+      responsePromise,
+    ]);
+    return response;
+  } catch (err) {
+    // A failed acknowledgement does not prove the engine failed to execute.
+    // Replaying directly can double-debit a balance or create duplicate orders.
+    const response: EngineResponse = {
+      correlationId,
+      ok: false,
+      error: "ENGINE_OUTCOME_UNKNOWN",
+    };
+    resolveEngineResponse(response);
+    console.warn("[EngineClient] Queue outcome unknown:", (err as Error).message);
+    return response;
+  }
 }
 
 export async function listenForEngineResponses(): Promise<void> {
