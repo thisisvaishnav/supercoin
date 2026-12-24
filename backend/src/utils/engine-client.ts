@@ -103,41 +103,34 @@ async function executeDirect(
           orderBy: { id: "asc" },
         });
 
-        const positionsMap = new Map<
-          string,
-          { qty: number; totalCost: number; side: "LONG" | "SHORT" }
-        >();
+        const positionsMap = new Map<string, { qty: number; avgCost: number }>();
 
         for (const fill of fills) {
-          const current = positionsMap.get(fill.asset) || {
-            qty: 0,
-            totalCost: 0,
-            side: "LONG" as const,
-          };
-          const fillQty = fill.side === "BUY" ? fill.qty : -fill.qty;
-          const newQty = current.qty + fillQty;
+          const current = positionsMap.get(fill.asset) ?? { qty: 0, avgCost: 0 };
+          const delta = fill.side === "BUY" ? fill.qty : -fill.qty;
           const price = fill.price ?? 0;
-          if (newQty === 0) {
+          const qty = current.qty + delta;
+          if (qty === 0) {
             positionsMap.delete(fill.asset);
-          } else {
-            const costChange =
-              fill.side === "BUY" ? fill.qty * price : -fill.qty * price;
-            positionsMap.set(fill.asset, {
-              qty: newQty,
-              totalCost: Math.max(0, current.totalCost + costChange),
-              side: newQty >= 0 ? "LONG" : "SHORT",
-            });
+            continue;
           }
+
+          let avgCost = current.avgCost;
+          if (current.qty === 0 || Math.sign(qty) !== Math.sign(current.qty)) {
+            avgCost = price;
+          } else if (Math.sign(current.qty) === Math.sign(delta)) {
+            avgCost = (Math.abs(current.qty) * current.avgCost + fill.qty * price) /
+              Math.abs(qty);
+          }
+          // A partial close realizes P&L without changing the remaining entry cost.
+          positionsMap.set(fill.asset, { qty, avgCost });
         }
 
-        const positions = Array.from(positionsMap.entries()).map(
-          ([symbol, pos]) => ({
-            symbol,
-            qty: pos.qty,
-            avgCost: pos.qty !== 0 ? Math.abs(pos.totalCost / pos.qty) : 0,
-            side: pos.side,
-          })
-        );
+        const positions = Array.from(positionsMap.entries()).map(([symbol, pos]) => ({
+          symbol,
+          ...pos,
+          side: pos.qty > 0 ? "LONG" : "SHORT",
+        }));
 
         return { correlationId, ok: true, data: { positions } };
       }
