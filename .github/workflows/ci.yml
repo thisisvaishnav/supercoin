@@ -114,6 +114,10 @@ jobs:
         # Change this to false once those lint issues are resolved to make linting blocking.
         continue-on-error: true
 
+      - name: Test API Error Handling
+        run: bun test tests/api-errors.test.mjs
+        working-directory: frontend
+
       - name: Build Frontend
         run: bun run build
         working-directory: frontend

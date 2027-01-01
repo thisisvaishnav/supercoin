@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "npm --prefix frontend run dev",
-    "build": "npx prisma generate --schema=backend/prisma/schema.prisma && npm --prefix frontend run build",
+    "build": "npx prisma generate --schema=backend/prisma/schema.prisma && npm run verify:serverless && npm --prefix frontend run build",
+    "verify:serverless": "node scripts/verify-serverless.mjs",
     "preview": "npm --prefix frontend run preview",
     "postinstall": "npm --prefix frontend install"
   },

@@ -1,5 +1,7 @@
 // src/lib/api.ts - Typed API Client for CXE Backend
 
+import { getApiErrorMessage } from "./api-errors.js";
+
 const API_BASE = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/$/, "") : "";
 
 export interface AuthResponse {
@@ -70,14 +72,7 @@ const getHeaders = () => {
 
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    let errorMessage = "Unknown server error";
-    try {
-      const errorData = await response.json();
-      errorMessage = errorData.error || errorMessage;
-    } catch {
-      // JSON parsing failed, use generic message
-    }
-    throw new Error(errorMessage);
+    throw new Error(await getApiErrorMessage(response));
   }
   return response.json() as Promise<T>;
 }
