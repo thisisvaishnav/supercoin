@@ -21,7 +21,7 @@ export type ConnectionStatus =
   | "error";
 
 const BINANCE_WS_URL =
-  "wss://stream.binance.com:9443/ws/btcusdt@trade/ethusdt@trade/solusdt@trade";
+  "wss://data-stream.binance.vision:443/stream?streams=btcusdt@trade/ethusdt@trade/solusdt@trade";
 
 export function useWebSocket(token: string | null) {
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
@@ -57,10 +57,12 @@ export function useWebSocket(token: string | null) {
 
       bws.onmessage = (event) => {
         try {
-          const data = JSON.parse(event.data);
+          const envelope = JSON.parse(event.data);
+          const data = envelope.data ?? envelope;
           if (data && data.s && data.p) {
             const sym = data.s.toUpperCase();
             const price = parseFloat(data.p);
+            if (!Number.isFinite(price) || price <= 0) return;
             setPrices((prev) => ({
               ...prev,
               [sym]: price,
@@ -73,13 +75,14 @@ export function useWebSocket(token: string | null) {
       };
 
       bws.onerror = () => {
-        // keep status
+        setStatus("error");
       };
 
       bws.onclose = () => {
         binanceWsRef.current = null;
+        setStatus("disconnected");
         if (tokenRef.current && fallbackModeRef.current) {
-          window.setTimeout(connectBinanceFallback, 3000);
+          reconnectTimeoutRef.current = window.setTimeout(connectBinanceFallback, 3000);
         }
       };
     } catch (err) {
@@ -107,10 +110,10 @@ export function useWebSocket(token: string | null) {
               const unrealized =
                 pos.side === "LONG"
                   ? (currentP - pos.avgCost) * pos.qty
-                  : (pos.avgCost - currentP) * pos.qty;
+                  : (pos.avgCost - currentP) * Math.abs(pos.qty);
 
               const snapshot: PnLSnapshot = {
-                userId: tokenRef.current || "",
+                userId: "",
                 symbol: pos.symbol,
                 currentPrice: currentP,
                 avgCost: pos.avgCost,
@@ -255,6 +258,9 @@ export function useWebSocket(token: string | null) {
       binanceWsRef.current = null;
     }
     fallbackModeRef.current = false;
+    setPnlUpdates({});
+    setPrices({});
+    setLastUpdate(null);
     setStatus("disconnected");
   }, []);
 

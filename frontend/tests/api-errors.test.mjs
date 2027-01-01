@@ -21,3 +21,8 @@ test('authentication errors ask the user to sign in again', async () => {
   const response = new Response('Unauthorized', { status: 401 });
   assert.equal(await getApiErrorMessage(response), 'Session expired. Please sign in again.');
 });
+
+test('market quote outage confirms no paper order was placed', async () => {
+  const response = new Response(JSON.stringify({ error: 'MARKET_PRICE_UNAVAILABLE' }), { status: 400 });
+  assert.match(await getApiErrorMessage(response), /No order was placed/);
+});

@@ -4,6 +4,7 @@ import {
   orderIdParamSchema,
   symbolParamSchema,
 } from "../types/exchange-schema.js";
+import { prisma } from "../db.js";
 import { sendToEngine } from "../utils/engine-client.js";
 import { sendValidationError } from "../utils/validation.js";
 
@@ -125,4 +126,25 @@ export async function depositFunds(req: Request, res: Response): Promise<void> {
   res.status(engineResponse.ok ? 200 : 400).json(engineResponse.ok ? engineResponse.data : {
     error: engineResponse.error,
   });
+}
+
+// Account-specific history must never depend on the public market depth.
+export async function getOpenOrders(req: Request, res: Response): Promise<void> {
+  const orders = await prisma.order.findMany({
+    where: { userId: getUserId(req), status: { in: ["OPEN", "PARTIALLY_FILLED"] } },
+    orderBy: { id: "desc" },
+    take: 100,
+    select: { id: true, market: true, price: true, qty: true, filledQty: true, type: true, side: true, status: true, createdAt: true },
+  });
+  res.json({ orders });
+}
+
+export async function getTradeHistory(req: Request, res: Response): Promise<void> {
+  const trades = await prisma.fill.findMany({
+    where: { userId: getUserId(req) },
+    orderBy: { id: "desc" },
+    take: 100,
+    select: { id: true, asset: true, price: true, qty: true, type: true, side: true, createdAt: true },
+  });
+  res.json({ trades });
 }

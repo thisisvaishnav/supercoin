@@ -18,7 +18,8 @@ export interface TokenPayload {
 }
 
 export function createToken(payload: TokenPayload): string {
-  return jwt.sign(payload, env.jwtSecret, { expiresIn: "7d" });
+  if (!env.jwtSecret) throw new Error("Legacy JWT signing is not configured");
+  return jwt.sign(payload, env.jwtSecret, { expiresIn: "7d", algorithm: "HS256" });
 }
 
 export async function ensureUserProvisioned(
@@ -104,9 +105,17 @@ export async function requireAuth(
     }
   }
 
-  // 3. Fallback to legacy JWT verification
+  // A Clerk deployment must never accept credentials from a separate auth mode.
+  if (env.clerkSecretKey || env.clerkPublishableKey || process.env.VERCEL || !env.jwtSecret) {
+    res.status(401).json({ error: "Invalid auth token" });
+    return;
+  }
   try {
-    const payload = jwt.verify(token, env.jwtSecret) as TokenPayload;
+    const payload = jwt.verify(token, env.jwtSecret, { algorithms: ["HS256"] });
+    if (typeof payload === "string" || typeof payload.userId !== "string" || !payload.userId) {
+      res.status(401).json({ error: "Invalid auth token" });
+      return;
+    }
     req.userId = payload.userId;
     await ensureUserProvisioned(payload.userId);
     return next();

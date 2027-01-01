@@ -168,25 +168,15 @@ export async function attachWebSocketServer(httpServer: Server): Promise<void> {
           }
         }
 
-        // Fallback: decode or verify with jwtSecret
-        if (!verifiedUserId) {
+        // Never trust a decoded but unverified token.
+        if (!verifiedUserId && !env.clerkSecretKey && !env.clerkPublishableKey && !process.env.VERCEL && env.jwtSecret) {
           try {
-            const decoded = jwt.verify(msg.token, env.jwtSecret) as {
-              userId: string | number;
-            };
-            verifiedUserId = String(decoded.userId);
-          } catch {
-            // Check if it's an unverified decode during transition/testing
-            try {
-              const decoded = jwt.decode(msg.token) as { sub?: string; userId?: string | number } | null;
-              if (decoded?.sub) {
-                verifiedUserId = decoded.sub;
-              } else if (decoded?.userId) {
-                verifiedUserId = String(decoded.userId);
-              }
-            } catch {
-              // Invalid token
+            const decoded = jwt.verify(msg.token, env.jwtSecret, { algorithms: ["HS256"] });
+            if (typeof decoded !== "string" && typeof decoded.userId === "string" && decoded.userId) {
+              verifiedUserId = decoded.userId;
             }
+          } catch {
+            // Invalid token
           }
         }
 

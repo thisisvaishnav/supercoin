@@ -62,8 +62,10 @@ export interface DepthResponse {
   orders: DepthOrder[];
 }
 
-const getHeaders = () => {
-  const token = localStorage.getItem("cxe_token");
+let getSessionToken: (() => Promise<string | null>) | null = null;
+
+const getHeaders = async () => {
+  const token = getSessionToken ? await getSessionToken() : localStorage.getItem("cxe_token");
   return {
     "Content-Type": "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -77,7 +79,29 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export interface AccountOrder extends Omit<Order, "userId"> {}
+export interface AccountTrade {
+  id: number;
+  asset: string;
+  price: number | null;
+  qty: number;
+  type: string;
+  side: "BUY" | "SELL";
+  createdAt: string;
+}
+
 export const api = {
+  setSessionTokenProvider(provider: (() => Promise<string | null>) | null): void {
+    getSessionToken = provider;
+  },
+  async getOpenOrders(): Promise<{ orders: AccountOrder[] }> {
+    const res = await fetch(`${API_BASE}/orders`, { headers: await getHeaders() });
+    return handleResponse(res);
+  },
+  async getTrades(): Promise<{ trades: AccountTrade[] }> {
+    const res = await fetch(`${API_BASE}/trades`, { headers: await getHeaders() });
+    return handleResponse(res);
+  },
   setToken(token: string, username?: string, userId?: string): void {
     localStorage.setItem("cxe_token", token);
     if (username) localStorage.setItem("cxe_username", username);
@@ -149,7 +173,7 @@ export const api = {
   async getBalance(): Promise<BalanceResponse> {
     const res = await fetch(`${API_BASE}/balance`, {
       method: "GET",
-      headers: getHeaders(),
+      headers: await getHeaders(),
     });
     return handleResponse<BalanceResponse>(res);
   },
@@ -157,7 +181,7 @@ export const api = {
   async getPositions(): Promise<PositionsResponse> {
     const res = await fetch(`${API_BASE}/positions`, {
       method: "GET",
-      headers: getHeaders(),
+      headers: await getHeaders(),
     });
     return handleResponse<PositionsResponse>(res);
   },
@@ -165,7 +189,7 @@ export const api = {
   async getDepth(symbol: string): Promise<DepthResponse> {
     const res = await fetch(`${API_BASE}/depth/${symbol}`, {
       method: "GET",
-      headers: getHeaders(),
+      headers: await getHeaders(),
       signal: AbortSignal.timeout(5000),
     });
     return handleResponse<DepthResponse>(res);
@@ -184,7 +208,7 @@ export const api = {
     }
     const res = await fetch(`${API_BASE}/order`, {
       method: "POST",
-      headers: getHeaders(),
+      headers: await getHeaders(),
       body: JSON.stringify(body),
     });
     return handleResponse<OrderResponse>(res);
@@ -193,7 +217,7 @@ export const api = {
   async getOrder(orderId: number): Promise<Order> {
     const res = await fetch(`${API_BASE}/order/${orderId}`, {
       method: "GET",
-      headers: getHeaders(),
+      headers: await getHeaders(),
     });
     return handleResponse<Order>(res);
   },
@@ -201,7 +225,7 @@ export const api = {
   async cancelOrder(orderId: number): Promise<{ message: string }> {
     const res = await fetch(`${API_BASE}/order/${orderId}`, {
       method: "DELETE",
-      headers: getHeaders(),
+      headers: await getHeaders(),
     });
     return handleResponse<{ message: string }>(res);
   },
@@ -209,7 +233,7 @@ export const api = {
   async deposit(amount: number): Promise<BalanceResponse> {
     const res = await fetch(`${API_BASE}/deposit`, {
       method: "POST",
-      headers: getHeaders(),
+      headers: await getHeaders(),
       body: JSON.stringify({ amount }),
     });
     return handleResponse<BalanceResponse>(res);

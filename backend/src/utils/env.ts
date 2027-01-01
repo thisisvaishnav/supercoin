@@ -7,7 +7,7 @@ dotenv.config();
 export const env = {
   port: Number(process.env.PORT ?? "3000"),
   redisUrl: process.env.REDIS_URL ?? "",
-  jwtSecret: process.env.JWT_SECRET ?? process.env.CLERK_SECRET_KEY ?? "cxe_secret_fallback",
+  jwtSecret: process.env.JWT_SECRET ?? "",
   clerkPublishableKey:
     process.env.CLERK_PUBLISHABLE_KEY ??
     process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ??

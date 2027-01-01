@@ -11,6 +11,7 @@ interface HeaderProps {
   isSignedIn?: boolean;
   wsStatus: "disconnected" | "connecting" | "connected" | "error";
   balance: number;
+  balanceAvailable?: boolean;
   activePage: Page;
   onNavigate: (page: Page) => void;
 }
@@ -21,6 +22,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSignIn,
   isSignedIn = true,
   balance,
+  balanceAvailable = true,
   activePage,
   onNavigate,
 }) => {
@@ -40,11 +42,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="balance-badge" title="Available Cash Balance">
             <span className="badge-label">Coins</span>
             <strong className="badge-amount">
-              $
-              {balance.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
+              {balanceAvailable ? `$${balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"}
             </strong>
           </div>
 

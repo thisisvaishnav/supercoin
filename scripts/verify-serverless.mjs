@@ -14,6 +14,9 @@ const env = {
   REDIS_URL: '',
   CLERK_SECRET_KEY: '',
   CLERK_PUBLISHABLE_KEY: '',
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: '',
+  VITE_CLERK_PUBLISHABLE_KEY: '',
+  JWT_SECRET: '',
 };
 function run(args) {
   const result = spawnSync(process.execPath, args, { env, stdio: 'inherit' });
@@ -31,7 +34,25 @@ try {
     '--input-type=module', '-e',
     `const api = await import(${JSON.stringify(pathToFileURL(join(output, 'api/index.js')).href)});
      if (typeof api.default !== 'function') throw new Error('Missing serverless handler');
-     console.log('Serverless entrypoint loaded successfully');`,
+     const { createServer } = await import('node:http');
+     const server = createServer(api.default);
+     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+     try {
+       const base = 'http://127.0.0.1:' + server.address().port;
+       const health = await fetch(base + '/health');
+       if (health.status !== 200 || !(await health.json()).ok) throw new Error('Health endpoint failed: ' + health.status);
+       const balance = await fetch(base + '/balance');
+       if (balance.status !== 401) throw new Error('Unauthenticated balance should return 401: ' + balance.status);
+       const jwt = (await import('jsonwebtoken')).default;
+       const forged = jwt.sign({ userId: 'synthetic-user' }, 'cxe_secret_fallback');
+       const rejected = await fetch(base + '/balance', { headers: { Authorization: 'Bearer ' + forged } });
+       if (rejected.status !== 401) throw new Error('Unconfigured or invalid authentication must fail closed: ' + rejected.status);
+       for (const endpoint of ['/signin', '/signup']) {
+         const legacy = await fetch(base + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+         if (legacy.status !== 503) throw new Error('Legacy password route must fail closed: ' + legacy.status);
+       }
+       console.log('Serverless entrypoint, public health, and fail-closed authentication verified');
+     } finally { await new Promise(resolve => server.close(resolve)); }`,
   ]);
 } finally {
   rmSync(output, { recursive: true, force: true });
