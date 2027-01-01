@@ -70,20 +70,24 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         if (!response.ok) {
           throw new Error(`Binance API response error: ${response.status}`);
         }
-        const rawData = await response.json();
+        const rawData: unknown = await response.json();
         if (!Array.isArray(rawData) || rawData.length === 0) {
           throw new Error("Invalid Binance API response format");
         }
 
-        const formattedData: CandleData[] = rawData.map((item: any) => ({
+        const formattedData: CandleData[] = rawData.map((item: unknown) => {
+          if (!Array.isArray(item) || item.length < 5) throw new Error("Invalid candle");
+          return {
           time: Math.floor(Number(item[0]) / 1000) as UTCTimestamp,
           open: parseFloat(String(item[1])),
           high: parseFloat(String(item[2])),
           low: parseFloat(String(item[3])),
           close: parseFloat(String(item[4])),
-        }));
+          };
+        });
 
-        if (signal.aborted || !formattedData.every(item => [item.time, item.open, item.high, item.low, item.close].every(Number.isFinite))) return;
+        if (signal.aborted) return;
+        if (!formattedData.every(item => [item.time, item.open, item.high, item.low, item.close].every(Number.isFinite))) throw new Error("Invalid candle values");
         series.setData(formattedData);
         setHistoryState("live");
         chart?.timeScale().fitContent();
@@ -170,7 +174,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   // 2. Fetch history when timeframe or symbol updates
   useEffect(() => {
     const controller = new AbortController();
-    void fetchHistory(activeTimeframe, controller.signal);
+    queueMicrotask(() => { if (!controller.signal.aborted) void fetchHistory(activeTimeframe, controller.signal); });
     return () => controller.abort();
   }, [activeTimeframe, fetchHistory]);
 
@@ -264,7 +268,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             <button
               key={tf}
               aria-pressed={activeTimeframe === tf}
-              onClick={() => setActiveTimeframe(tf)}
+              onClick={() => { if (tf !== activeTimeframe) { setHistoryState("loading"); setActiveTimeframe(tf); } }}
               className="tf-button"
             >
               {tf}

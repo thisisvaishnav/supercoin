@@ -80,6 +80,7 @@ const TradingDashboard: React.FC<TradingDashboardProps> = ({
               positions={account.positions}
               currentPrice={currentPrice}
               openOrders={account.orders}
+              autoCancelled={account.autoCancelled}
               trades={account.trades}
               onCancelOrder={onCancelOrder}
             /> : <div className="positions-card supercoin-card empty-panel" role="status">{accountMessage}</div>}
@@ -88,8 +89,6 @@ const TradingDashboard: React.FC<TradingDashboardProps> = ({
         <div className="col-book">
           <OrderBook
             symbol="BTCUSDT"
-            currentPrice={currentPrice}
-            refreshTrigger={0}
           />
         </div>
         <div className="col-ticket">
@@ -135,7 +134,7 @@ export function AppShell({ accountId, username, signedIn, authLoaded, hasClerk, 
             ← BACK TO TRADE
           </button>
         </div>
-        <AuthScreen onAuthSuccess={() => setUnauthView("trade")} hasClerk={true} />
+        <AuthScreen />
       </div>
     );
   }
@@ -166,7 +165,7 @@ export function AppShell({ accountId, username, signedIn, authLoaded, hasClerk, 
       />}
       {activePage === "portfolio" && <main className="account-page">
         {account.view ? <PortfolioPage balance={account.view.balance} reservedCash={account.view.reservedCash}
-          positions={account.view.positions} currentPrice={currentPrice} /> :
+          positions={account.view.positions} currentPrice={currentPrice} markObservedAt={quote?.observedAt ?? null} realizedPnl={account.view.realizedPnl} equityHistory={account.view.equityHistory} /> :
           <div className="account-content empty-panel" role="status">{accountMessage}</div>}
       </main>}
       {activePage === "earn" && <main className="account-page">

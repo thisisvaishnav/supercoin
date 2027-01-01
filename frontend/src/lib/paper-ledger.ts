@@ -1,4 +1,4 @@
-import type { AccountOrder, AccountTrade, Position } from "./api.js";
+import type { AccountOrder, AccountTrade, Position } from "./paper-types.js";
 
 const SATOSHIS = 100_000_000;
 const INITIAL_CASH = 5_000_000; // $50,000.00 in virtual cash
@@ -9,14 +9,17 @@ type PaperStatus = "OPEN" | "FILLED" | "CANCELLED";
 type PaperOrder = {
   id: number; side: PaperSide; type: PaperType; status: PaperStatus;
   qtySats: number; limitCents: number | null; createdAt: string;
+  cancelReason?: "below-minimum";
 };
 type PaperFill = {
   id: number; side: PaperSide; type: PaperType; qtySats: number;
   priceCents: number; createdAt: string;
 };
+type EquitySample = { day: string; cents: number };
 export type PaperLedger = {
   version: 1; cashCents: number; btcSats: number; basisCents: number;
   nextId: number; orders: PaperOrder[]; fills: PaperFill[];
+  equityHistory?: EquitySample[];
 };
 export type Quote = { price: number; observedAt: number };
 export type PaperStorage = Pick<Storage, "getItem" | "setItem">;
@@ -40,8 +43,11 @@ const typeValid = (v: unknown) => v === "MARKET" || v === "LIMIT";
 const dateValid = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
 
 /** Round one execution/reservation to the nearest cent with integer arithmetic. */
+function roundedCashValue(priceCents: number, qtySats: number): number {
+  return Number((BigInt(priceCents) * BigInt(qtySats) + 50_000_000n) / 100_000_000n);
+}
 function cashValue(priceCents: number, qtySats: number): number {
-  const value = Number((BigInt(priceCents) * BigInt(qtySats) + 50_000_000n) / 100_000_000n);
+  const value = roundedCashValue(priceCents, qtySats);
   if (!positive(value)) throw new Error("Order value must be at least one cent.");
   return value;
 }
@@ -61,27 +67,32 @@ function decode(raw: string): PaperLedger {
     if (!obj(v) || v.version !== 1 || !int(v.cashCents) || !int(v.btcSats) || !int(v.basisCents) ||
         !positive(v.nextId) || !Array.isArray(v.orders) || !Array.isArray(v.fills)) throw new Error("Invalid ledger");
     if (v.btcSats === 0 && v.basisCents !== 0) throw new Error("Invalid cost basis");
-    const ids = new Set<number>();
+    const ids = new Map<number, Record<string, unknown>>();
     for (const order of v.orders) {
       if (!obj(order) || !positive(order.id) || order.id >= v.nextId || ids.has(order.id) ||
           !sideValid(order.side) || !typeValid(order.type) || !positive(order.qtySats) ||
           !dateValid(order.createdAt) || !["OPEN","FILLED","CANCELLED"].includes(String(order.status)) ||
           (order.type === "LIMIT" ? !positive(order.limitCents) : order.limitCents !== null) ||
           (order.status === "OPEN" && order.type !== "LIMIT")) throw new Error("Invalid order");
-      ids.add(order.id);
+      if (order.cancelReason !== undefined && (order.cancelReason !== "below-minimum" || order.status !== "CANCELLED")) throw new Error("Invalid cancellation");
+      ids.set(order.id, order);
     }
     const fillIds = new Set<number>();
     for (const fill of v.fills) {
       if (!obj(fill) || !positive(fill.id) || !ids.has(fill.id) || fillIds.has(fill.id) ||
           !sideValid(fill.side) || !typeValid(fill.type) || !positive(fill.qtySats) ||
           !positive(fill.priceCents) || !dateValid(fill.createdAt)) throw new Error("Invalid fill");
-      const original = v.orders.find(o => o.id === fill.id);
+      const original = ids.get(fill.id);
       if (!original || original.status !== "FILLED" || original.side !== fill.side ||
           original.type !== fill.type || original.qtySats !== fill.qtySats) throw new Error("Inconsistent fill");
       fillIds.add(fill.id);
     }
     if (v.orders.some(o => o.status === "FILLED" && !fillIds.has(o.id))) throw new Error("Missing fill");
+    if (v.equityHistory !== undefined && (!Array.isArray(v.equityHistory) || v.equityHistory.length > 8 ||
+      v.equityHistory.some((sample, i, all) => !obj(sample) || typeof sample.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(sample.day) || !dateValid(sample.day) || !int(sample.cents) ||
+        (i > 0 && all[i-1].day >= sample.day)))) throw new Error("Invalid equity history");
     const ledger = v as unknown as PaperLedger;
+    realizedProfit(ledger);
     const locked = reserves(ledger);
     if (locked.cash > ledger.cashCents || locked.btc > ledger.btcSats) throw new Error("Invalid balances");
     return ledger;
@@ -131,13 +142,33 @@ function fill(s: PaperLedger, order: PaperOrder, price: number): void {
   s.fills.push({ id: order.id, side: order.side, type: order.type, qtySats: order.qtySats, priceCents: price, createdAt: new Date().toISOString() });
 }
 
+function realizedProfit(s: PaperLedger): number {
+  let qty = 0n, basis = 0n, profit = 0n;
+  for (const f of s.fills) {
+    const sats = BigInt(f.qtySats);
+    const value = BigInt(cashValue(f.priceCents, f.qtySats));
+    if (f.side === "BUY") { qty += sats; basis += value; }
+    else {
+      if (qty < sats) throw new Error("Invalid trade history");
+      const soldBasis = basis * sats / qty;
+      profit += value - soldBasis; qty -= sats; basis -= soldBasis;
+    }
+  }
+  return Number(profit) / 100;
+}
+
 export function accountView(s: PaperLedger): {
   balance: number; reservedCash: number; availableBtc: number;
   positions: Position[]; orders: AccountOrder[]; trades: AccountTrade[];
+  realizedPnl: number; equityHistory: { day: string; equity: number }[];
+  autoCancelled: number[];
 } {
   const locked = reserves(s);
   return {
     balance: (s.cashCents - locked.cash) / 100,
+    realizedPnl: realizedProfit(s),
+    equityHistory: (s.equityHistory ?? []).map(sample => ({ day: sample.day, equity: sample.cents / 100 })),
+    autoCancelled: s.orders.filter(o => o.cancelReason === "below-minimum").slice(-5).map(o=>o.id),
     reservedCash: locked.cash / 100,
     availableBtc: (s.btcSats - locked.btc) / SATOSHIS,
     positions: s.btcSats > 0 ? [{
@@ -204,13 +235,32 @@ export function makePaperAccount(accountId: string, storage: PaperStorage, lock:
         return { changed: true, result: undefined };
       });
     },
+    sampleEquity(price: number, at: number) {
+      return update(s => {
+        const cents = Math.round(price * 100);
+        if (!positive(cents) || !Number.isFinite(at)) return { changed: false, result: false };
+        const day = new Date(at).toISOString().slice(0, 10);
+        const history = s.equityHistory ?? [];
+        if (history.some(sample => sample.day >= day)) return { changed: false, result: false };
+        const equityCents = s.cashCents + roundedCashValue(cents, s.btcSats);
+        if (!int(equityCents)) return { changed: false, result: false };
+        const cutoff = new Date(at - 7 * 86400000).toISOString().slice(0, 10);
+        s.equityHistory = [...history.filter(sample => sample.day >= cutoff), { day, cents: equityCents }].slice(-8);
+        return { changed: true, result: true };
+      });
+    },
     match(quote: Quote | null) {
       return update(s => {
         const mark = quoteCents(quote);
         let changed = false;
         for (const order of s.orders) {
           if (order.status === "OPEN" && crosses(order, mark)) {
-            fill(s, order, mark);
+            if (roundedCashValue(mark, order.qtySats) === 0) {
+              order.status = "CANCELLED";
+              order.cancelReason = "below-minimum";
+            } else {
+              fill(s, order, mark);
+            }
             changed = true;
           }
         }
