@@ -1,105 +1,17 @@
-import bcrypt from "bcryptjs";
 import type { Request, Response } from "express";
 import { Webhook } from "svix";
 import { prisma } from "../db.js";
-import { authSchema } from "../types/auth-schema.js";
-import { createToken, ensureUserProvisioned } from "../utils/auth.js";
-import { sendValidationError } from "../utils/validation.js";
-import { updateRedisBalance } from "../utils/engine-client.js";
+import { ensureUserProvisioned } from "../utils/auth.js";
 import { env } from "../utils/env.js";
 
-export async function signup(req: Request, res: Response): Promise<void> {
-  const parsedBody = authSchema.safeParse(req.body);
-  if (!parsedBody.success) {
-    sendValidationError(res, parsedBody.error);
-    return;
-  }
-
-  const { username, password } = parsedBody.data;
-  const hashedPassword = await bcrypt.hash(password, 10);
-
-  try {
-    const userId = `usr_${crypto.randomUUID()}`;
-    const user = await prisma.user.create({
-      data: {
-        id: userId,
-        username,
-        email: `${username}@cxe.local`,
-        balance: {
-          create: {
-            usd: 50000.0,
-          },
-        },
-      },
-      include: {
-        balance: true,
-      },
-    });
-
-    // Sync default balance to Redis
-    await updateRedisBalance(user.id, 50000.0);
-
-    res.status(201).json({
-      token: createToken({ userId: user.id }),
-      userId: user.id,
-      username: user.username,
-      balance: user.balance?.usd ?? 50000.0,
-    });
-  } catch (error: any) {
-    console.error("Signup error:", error);
-    if (error && error.code === "P2002") {
-      res.status(409).json({ error: "username already exists" });
-      return;
-    }
-    res.status(500).json({
-      error: "Internal server error during signup",
-      details: error instanceof Error ? error.message : String(error),
-    });
-  }
+// The current User model has no password hash. Do not issue credentials
+// that cannot be verified or reset a user's existing balance on sign-in.
+export async function signup(_req: Request, res: Response): Promise<void> {
+  res.status(503).json({ error: "Password signup is unavailable; use Clerk sign-in." });
 }
 
-export async function signin(req: Request, res: Response): Promise<void> {
-  const parsedBody = authSchema.safeParse(req.body);
-  if (!parsedBody.success) {
-    sendValidationError(res, parsedBody.error);
-    return;
-  }
-
-  const { username } = parsedBody.data;
-
-  try {
-    const user = await prisma.user.findFirst({
-      where: { username },
-      include: {
-        balance: true,
-      },
-    });
-
-    if (!user) {
-      res.status(401).json({ error: "invalid credentials" });
-      return;
-    }
-
-    // Give user 50k USD on sign in and update in DB
-    const updatedBalance = await prisma.balance.upsert({
-      where: { userId: user.id },
-      create: { userId: user.id, usd: 50000.0 },
-      update: { usd: 50000.0 },
-    });
-
-    // Update the balance in Redis
-    await updateRedisBalance(user.id, 50000.0);
-
-    res.status(200).json({
-      token: createToken({ userId: user.id }),
-      userId: user.id,
-      username: user.username,
-      balance: updatedBalance.usd,
-    });
-  } catch (error) {
-    console.error("Signin error:", error);
-    res.status(500).json({ error: "internal_server_error" });
-  }
+export async function signin(_req: Request, res: Response): Promise<void> {
+  res.status(503).json({ error: "Password sign-in is unavailable; use Clerk sign-in." });
 }
 
 export async function syncUser(req: Request, res: Response): Promise<void> {
@@ -143,7 +55,7 @@ export async function clerkWebhook(req: Request, res: Response): Promise<void> {
   }
 
   const payload = req.body;
-  const bodyString = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const bodyString = Buffer.isBuffer(payload) ? payload.toString("utf8") : typeof payload === "string" ? payload : JSON.stringify(payload);
   const wh = new Webhook(webhookSecret);
 
   let evt: any;

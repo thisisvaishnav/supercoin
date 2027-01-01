@@ -27,56 +27,6 @@ const intervalSeconds: Record<Timeframe, number> = {
   "1d": 86400,
 };
 
-// Generate realistic mock history based on starting price (fallback utility)
-const generateMockHistory = (
-  startPrice: number,
-  timeframe: Timeframe,
-  count = 70
-): CandleData[] => {
-  const data: CandleData[] = [];
-  let interval = 300;
-  let priceStep = 15;
-  let randomMultiplier = 12;
-
-  if (timeframe === "5m") {
-    interval = 300;
-    priceStep = 15;
-    randomMultiplier = 12;
-  } else if (timeframe === "15m") {
-    interval = 900;
-    priceStep = 30;
-    randomMultiplier = 20;
-  } else if (timeframe === "1h") {
-    interval = 3600;
-    priceStep = 50;
-    randomMultiplier = 35;
-  } else if (timeframe === "2h") {
-    interval = 7200;
-    priceStep = 80;
-    randomMultiplier = 50;
-  } else if (timeframe === "1d") {
-    interval = 86400;
-    priceStep = 200;
-    randomMultiplier = 150;
-  }
-
-  let price = startPrice - count * (priceStep * 0.1);
-  const now = Math.floor(Date.now() / 1000);
-
-  for (let i = count; i > 0; i--) {
-    const time = (now - i * interval) as UTCTimestamp;
-    const change = (Math.random() - 0.49) * priceStep;
-    const open = price;
-    const close = price + change;
-    const high = Math.max(open, close) + Math.random() * randomMultiplier;
-    const low = Math.min(open, close) - Math.random() * randomMultiplier;
-
-    data.push({ time, open, high, low, close });
-    price = close;
-  }
-  return data;
-};
-
 export const PriceChart: React.FC<PriceChartProps> = ({
   currentPrice,
   symbol,
@@ -84,8 +34,8 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
-  const latestPriceRef = useRef<number | null>(currentPrice);
-  latestPriceRef.current = currentPrice;
+  const [historyState, setHistoryState] = useState<"loading" | "live" | "unavailable">("loading");
+  const [marketStats, setMarketStats] = useState<{ change: number; volume: number; low: number; high: number } | null>(null);
 
   // Default to 5m timeframe with 2h support for detailed candle viewing
   const [activeTimeframe, setActiveTimeframe] = useState<Timeframe>("5m");
@@ -99,12 +49,15 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }
   const currentCandleRef = useRef<CurrentCandle | null>(null);
 
-  // Fetch historical candlestick data from Binance API or fallback
+  // Only display real historical data. An unavailable feed must be visible.
   const fetchHistory = useCallback(
-    async (tf: Timeframe) => {
+    async (tf: Timeframe, signal: AbortSignal) => {
       if (!seriesRef.current) return;
       const series = seriesRef.current;
       const chart = chartRef.current;
+      setHistoryState("loading");
+      currentCandleRef.current = null;
+      series.setData([]);
 
       const querySymbol = symbol.toUpperCase().includes("USDT")
         ? symbol.toUpperCase()
@@ -112,7 +65,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
       try {
         const response = await fetch(
-          `https://api.binance.com/api/v3/klines?symbol=${querySymbol}&interval=${tf}&limit=80`
+          `https://data-api.binance.vision/api/v3/klines?symbol=${querySymbol}&interval=${tf}&limit=80`, { signal }
         );
         if (!response.ok) {
           throw new Error(`Binance API response error: ${response.status}`);
@@ -130,7 +83,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           close: parseFloat(String(item[4])),
         }));
 
+        if (signal.aborted || !formattedData.every(item => [item.time, item.open, item.high, item.low, item.close].every(Number.isFinite))) return;
         series.setData(formattedData);
+        setHistoryState("live");
         chart?.timeScale().fitContent();
 
         const lastCandle = formattedData[formattedData.length - 1];
@@ -141,23 +96,10 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           low: lastCandle.low,
           close: lastCandle.close,
         };
-      } catch (error) {
-        console.warn("Using mock history fallback for chart:", error);
-        const startVal = latestPriceRef.current || 80666.92;
-        const mockData = generateMockHistory(startVal, tf, 70);
-        series.setData(mockData);
-        chart?.timeScale().fitContent();
-        if (mockData.length > 0) {
-          const lastMock = mockData[mockData.length - 1];
-          currentCandleRef.current = {
-            time: lastMock.time,
-            open: lastMock.open,
-            high: lastMock.high,
-            low: lastMock.low,
-            close: lastMock.close,
-          };
-        }
+      } catch {
+        if (!signal.aborted) setHistoryState("unavailable");
       }
+
     },
     [symbol]
   );
@@ -204,9 +146,6 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
     seriesRef.current = series;
 
-    // Load initial candles immediately
-    fetchHistory(activeTimeframe);
-
     const resizeObserver = new ResizeObserver((entries) => {
       if (!entries || entries.length === 0) return;
       const { width, height } = entries[0].contentRect;
@@ -230,18 +169,39 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
   // 2. Fetch history when timeframe or symbol updates
   useEffect(() => {
-    fetchHistory(activeTimeframe);
+    const controller = new AbortController();
+    void fetchHistory(activeTimeframe, controller.signal);
+    return () => controller.abort();
   }, [activeTimeframe, fetchHistory]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const response = await fetch(`https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${encodeURIComponent(symbol)}`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Market stats unavailable");
+        const result = await response.json();
+        const stats = { change: Number(result.priceChangePercent), volume: Number(result.volume), low: Number(result.lowPrice), high: Number(result.highPrice) };
+        if (!controller.signal.aborted && Object.values(stats).every(Number.isFinite)) setMarketStats(stats);
+      } catch {
+        if (!controller.signal.aborted) setMarketStats(null);
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 60000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [symbol]);
 
   // 3. Stream real-time price updates into active candle
   useEffect(() => {
-    if (!currentPrice || !seriesRef.current) return;
+    if (!currentPrice || !seriesRef.current || historyState === "loading") return;
     const series = seriesRef.current;
     const now = Math.floor(Date.now() / 1000);
     const interval = intervalSeconds[activeTimeframe];
 
     const candleTime = (Math.floor(now / interval) * interval) as UTCTimestamp;
     let currentCandle = currentCandleRef.current;
+    if (currentCandle && candleTime < currentCandle.time) return;
 
     if (!currentCandle || currentCandle.time !== candleTime) {
       currentCandle = {
@@ -259,14 +219,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
     currentCandleRef.current = currentCandle;
     series.update(currentCandle);
-  }, [currentPrice, activeTimeframe]);
+  }, [currentPrice, activeTimeframe, historyState]);
 
   const displayPrice = currentPrice
     ? currentPrice.toLocaleString("en-US", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })
-    : "80,666.92";
+    : "—";
 
   return (
     <div className="chart-card supercoin-card">
@@ -275,25 +235,25 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           <div className="symbol-badge">
             <span className="symbol-bullet">•</span>
             <h1 className="symbol-title">{symbol === "BTCUSDT" ? "BTC/USDT" : symbol}</h1>
-            <span className="market-tag">PERP</span>
+            <span className="market-tag">PAPER</span>
           </div>
 
           <div className="price-group">
             <strong className="market-price" id="last">
               {displayPrice}
             </strong>
-            <span className="price-change-dn">−0.34%</span>
+            <span className={marketStats && marketStats.change >= 0 ? "price-change-up" : "price-change-dn"}>{marketStats ? `${marketStats.change.toFixed(2)}%` : "—"}</span>
           </div>
         </div>
 
         <div className="pair-stats">
           <div className="stat-pill">
             <span className="stat-label">24h Vol</span>
-            <span className="stat-value">140,237 BTC</span>
+            <span className="stat-value">{marketStats ? `${marketStats.volume.toLocaleString(undefined, { maximumFractionDigits: 0 })} BTC` : "—"}</span>
           </div>
           <div className="stat-pill">
             <span className="stat-label">24h Range</span>
-            <span className="stat-value">79,020 – 82,010</span>
+            <span className="stat-value">{marketStats ? `${marketStats.low.toLocaleString()} – ${marketStats.high.toLocaleString()}` : "—"}</span>
           </div>
         </div>
       </div>
@@ -312,7 +272,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           ))}
         </div>
 
-        <span className="chart-feed-badge">BINANCE FEED</span>
+        <span className="chart-feed-badge">{historyState === "unavailable" ? "HISTORY UNAVAILABLE · LIVE TICKS ONLY" : historyState === "loading" ? "LOADING HISTORY" : "BINANCE SPOT FEED"}</span>
       </div>
 
       <div className="chart-canvas-container">

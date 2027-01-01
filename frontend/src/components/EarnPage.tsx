@@ -117,22 +117,6 @@ const tagBg: Record<string, string> = {
 const PoolCard: React.FC<{ pool: Pool; balance: number }> = ({ pool, balance }) => {
   const [expanded, setExpanded] = useState(false);
   const [amount, setAmount] = useState("");
-  const [depositing, setDepositing] = useState(false);
-  const [success, setSuccess] = useState(false);
-
-  const canDeposit = parseFloat(amount) >= pool.minDeposit && parseFloat(amount) <= balance;
-
-  const handleDeposit = () => {
-    if (!canDeposit) return;
-    setDepositing(true);
-    setTimeout(() => {
-      setDepositing(false);
-      setSuccess(true);
-      setAmount("");
-      setTimeout(() => setSuccess(false), 3000);
-    }, 1200);
-  };
-
   // Projected earnings
   const amtNum = parseFloat(amount) || 0;
   const dailyEarn = (amtNum * pool.apyNum) / 100 / 365;
@@ -154,6 +138,8 @@ const PoolCard: React.FC<{ pool: Pool; balance: number }> = ({ pool, balance }) 
       {/* Card Header */}
       <div
         className="earn-pool-header"
+        role="button" tabIndex={0} aria-expanded={expanded}
+        onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setExpanded(e => !e); } }}
         onClick={() => setExpanded((e) => !e)}
       >
         {/* Icon */}
@@ -281,44 +267,12 @@ const PoolCard: React.FC<{ pool: Pool; balance: number }> = ({ pool, balance }) 
               Available: <b style={{ color: "var(--ink)" }}>${balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
             </div>
 
-            {success ? (
-              <div
-                style={{
-                  padding: "10px",
-                  background: "var(--up)",
-                  border: "1px solid var(--ink)",
-                  borderRadius: "2px",
-                  color: "#fff",
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  textAlign: "center",
-                }}
-              >
-                ★ DEPOSIT SUCCESSFUL! ★
-              </div>
-            ) : (
-              <button
-                style={{
-                  width: "100%",
-                  padding: "10px",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  fontFamily: "var(--font-sans)",
-                  letterSpacing: "0.04em",
-                  color: "#fff",
-                  background: canDeposit ? "var(--up)" : "var(--mute)",
-                  border: "1px solid var(--ink)",
-                  borderRadius: "2px",
-                  cursor: canDeposit && !depositing ? "pointer" : "not-allowed",
-                  opacity: canDeposit ? 1 : 0.6,
-                }}
-                onClick={handleDeposit}
-                disabled={!canDeposit || depositing}
-              >
-                {depositing ? "DEPOSITING..." : `DEPOSIT TO ${pool.name.toUpperCase()}`}
-              </button>
-            )}
+            <button type="button" disabled style={{ width: "100%", padding: "10px", cursor: "not-allowed", opacity: 0.6 }}>
+              DEPOSITS NOT AVAILABLE
+            </button>
+            <div role="status" style={{ marginTop: "8px", fontSize: "12px", color: "var(--mute)" }}>
+              Example calculator only. No funds move and no earnings accrue.
+            </div>
 
             {parseFloat(amount) > 0 && parseFloat(amount) < pool.minDeposit && (
               <div style={{ marginTop: "8px", fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--down)" }}>
@@ -376,7 +330,7 @@ export const EarnPage: React.FC<EarnPageProps> = ({ balance }) => {
   const avgApy = (POOLS.reduce((a, p) => a + p.apyNum, 0) / POOLS.length).toFixed(1);
 
   const filtered = POOLS.filter((p) => filter === "ALL" || p.risk === filter).sort((a, b) =>
-    sortBy === "apy" ? b.apyNum - a.apyNum : 0
+    sortBy === "apy" ? b.apyNum - a.apyNum : Number(b.tvl.replace(/[^0-9.]/g, "")) - Number(a.tvl.replace(/[^0-9.]/g, ""))
   );
 
   return (
@@ -389,7 +343,7 @@ export const EarnPage: React.FC<EarnPageProps> = ({ balance }) => {
           EARN
         </h1>
         <p style={{ fontFamily: "var(--font-mono)", fontSize: "13px", color: "var(--mute)" }}>
-          Put your assets to work. Earn yield through flexible savings, locked deposits and liquidity pools.
+          Illustrative yield calculators. These example pools are not active investment products; deposits are unavailable.
         </p>
       </div>
 
@@ -409,10 +363,10 @@ export const EarnPage: React.FC<EarnPageProps> = ({ balance }) => {
         }}
       >
         {[
-          { icon: <Lock size={16} />, label: "TOTAL VALUE LOCKED", value: totalTVL },
-          { icon: <TrendingUp size={16} />, label: "AVG APY", value: `${avgApy}%` },
-          { icon: <Gift size={16} />, label: "ACTIVE POOLS", value: `${POOLS.length}` },
-          { icon: <Shield size={16} />, label: "AUDITED & SECURE", value: "✓ VERIFIED" },
+          { icon: <Lock size={16} />, label: "EXAMPLE TVL", value: totalTVL },
+          { icon: <TrendingUp size={16} />, label: "EXAMPLE AVG APY", value: `${avgApy}%` },
+          { icon: <Gift size={16} />, label: "EXAMPLE POOLS", value: `${POOLS.length}` },
+          { icon: <Shield size={16} />, label: "STATUS", value: "DEMO ONLY" },
           { icon: <Star size={16} />, label: "YOUR BALANCE", value: `$${balance.toLocaleString(undefined, { maximumFractionDigits: 0 })}` },
         ].map((stat, i) => (
           <div key={i} style={{ display: "flex", gap: "10px", alignItems: "center" }}>

@@ -6,6 +6,8 @@ import confetti from "canvas-confetti";
 
 interface OrderFormProps {
   balance: number;
+  accountReady: boolean;
+  accountMessage: string;
   currentPrice: number | null;
   onOrderSuccess: () => void;
   onDepositSuccess: () => void;
@@ -19,6 +21,8 @@ const formatNumber = (n: number, d = 2) =>
 
 export const OrderForm: React.FC<OrderFormProps> = ({
   balance,
+  accountReady,
+  accountMessage,
   currentPrice,
   onOrderSuccess,
 }) => {
@@ -31,10 +35,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const activePrice =
-    orderType === "market"
-      ? currentPrice || 80666.92
-      : parseFloat(price) || currentPrice || 80666.92;
+  const activePrice = orderType === "market" ? currentPrice ?? 0 : Number(price);
+  const validPrice = Number.isFinite(activePrice) && activePrice > 0;
 
   useEffect(() => {
     if (price === "" && currentPrice) {
@@ -44,12 +46,13 @@ export const OrderForm: React.FC<OrderFormProps> = ({
 
   const handlePercentSelect = (percent: number) => {
     setSliderVal(percent);
-    const pxVal = activePrice > 0 ? activePrice : 80666.92;
+    if (!validPrice || !accountReady) return;
+    const pxVal = activePrice;
     if (side === "buy") {
       const targetQty = (balance * (percent / 100)) / pxVal;
-      setQty(targetQty.toFixed(4));
+      setQty((Math.floor(targetQty * 10000) / 10000).toFixed(4));
     } else {
-      const maxSell = 1.0;
+      const maxSell = balance / pxVal;
       setQty((maxSell * (percent / 100)).toFixed(4));
     }
   };
@@ -59,8 +62,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
     handlePercentSelect(val);
   };
 
-  const numericQty = parseFloat(qty) || 0;
-  const orderValue = numericQty * activePrice;
+  const numericQty = Number(qty);
+  const orderValue = Number.isFinite(numericQty) && validPrice ? numericQty * activePrice : 0;
   const feeQty = numericQty * 0.00075;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -68,7 +71,9 @@ export const OrderForm: React.FC<OrderFormProps> = ({
     setError(null);
     setSuccessMsg(null);
 
-    if (numericQty <= 0) {
+    if (!accountReady) { setError(accountMessage); return; }
+    if (!validPrice || !currentPrice) { setError("Live price is unavailable. Please wait for a quote."); return; }
+    if (!Number.isFinite(numericQty) || numericQty <= 0) {
       setError("Please specify a valid size.");
       return;
     }
@@ -109,7 +114,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
       <div className="card-header">
         <h2 className="card-title">Order Ticket</h2>
         <span className="balance-hint">
-          Bal: <b>${formatNumber(balance)}</b>
+          Bal: <b>{accountReady ? `$${formatNumber(balance)}` : "—"}</b>
         </span>
       </div>
 
@@ -160,7 +165,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         {/* Available Balance Row */}
         <div className="balance-row">
           <span className="balance-label">Available to trade</span>
-          <strong className="balance-value">{formatNumber(balance)} USDC</strong>
+          <strong className="balance-value">{accountReady ? `${formatNumber(balance)} USDC` : "—"}</strong>
         </div>
 
         {/* Price Input Field */}
@@ -171,7 +176,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
           <div className="input-affix-container">
             <input
               id="price-input"
-              value={orderType === "market" ? activePrice.toFixed(2) : price}
+              value={orderType === "market" ? validPrice ? activePrice.toFixed(2) : "" : price}
               onChange={(e) => setPrice(e.target.value)}
               disabled={orderType === "market"}
               inputMode="decimal"
@@ -244,6 +249,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         </div>
 
         {/* Error Alert */}
+        {!accountReady && <div className="form-alert" role="status">{accountMessage}</div>}
         {error && (
           <div className="form-alert error-alert" role="alert">
             {error}
@@ -260,7 +266,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         {/* Big Action Submit Button */}
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || !accountReady || !validPrice || !currentPrice}
           className={`submit-order-btn ${side === "sell" ? "sell-btn" : "buy-btn"}`}
         >
           {isLoading

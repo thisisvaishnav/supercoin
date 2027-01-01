@@ -1,7 +1,6 @@
 // src/components/OrderBook.tsx - Clean Retro Order Book Component
 
-import React, { useState, useEffect, useRef } from "react";
-import { api } from "../lib/api.js";
+import React, { useState, useEffect } from "react";
 
 interface OrderBookProps {
   symbol: string;
@@ -28,113 +27,52 @@ export const OrderBook: React.FC<OrderBookProps> = ({
 }) => {
   const [bids, setBids] = useState<OrderBookEntry[]>([]);
   const [asks, setAsks] = useState<OrderBookEntry[]>([]);
-  const isFetchingRef = useRef(false);
-
-  // Generate realistic fallback entries around current price if backend has sparse book
-  const getFallbackRows = (basePrice: number) => {
-    const defaultAsksRaw = [
-      [basePrice + 2.52, 0.0003],
-      [basePrice + 2.0, 0.0001],
-      [basePrice + 1.21, 0.024],
-      [basePrice + 0.33, 0.0001],
-      [basePrice + 0.05, 0.0005],
-    ];
-    const defaultBidsRaw = [
-      [basePrice - 0.02, 5.3268],
-      [basePrice - 0.15, 0.0305],
-      [basePrice - 0.26, 0.004],
-      [basePrice - 0.42, 0.0059],
-      [basePrice - 0.43, 1.5155],
-      [basePrice - 0.44, 0.6836],
-    ];
-
-    let askSum = 0;
-    const fallbackAsks: OrderBookEntry[] = defaultAsksRaw.map(([p, s]) => {
-      askSum += s;
-      return { price: p, size: s, total: askSum };
-    });
-
-    let bidSum = 0;
-    const fallbackBids: OrderBookEntry[] = defaultBidsRaw.map(([p, s]) => {
-      bidSum += s;
-      return { price: p, size: s, total: bidSum };
-    });
-
-    return { fallbackAsks, fallbackBids };
-  };
-
-  const fetchOrderBook = async () => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
-
-    try {
-      const depthData = await api.getDepth(symbol);
-      const orderList = depthData.orders || [];
-
-      const sellOrders = orderList.filter((o) => o.side === "SELL");
-      const buyOrders = orderList.filter((o) => o.side === "BUY");
-
-      const askMap = new Map<number, number>();
-      sellOrders.forEach((o) => {
-        const priceVal = o.price || 0;
-        const remainingQty = o.qty - o.filledQty;
-        if (remainingQty > 0) {
-          askMap.set(priceVal, (askMap.get(priceVal) || 0) + remainingQty);
-        }
-      });
-
-      const bidMap = new Map<number, number>();
-      buyOrders.forEach((o) => {
-        const priceVal = o.price || 0;
-        const remainingQty = o.qty - o.filledQty;
-        if (remainingQty > 0) {
-          bidMap.set(priceVal, (bidMap.get(priceVal) || 0) + remainingQty);
-        }
-      });
-
-      const sortedAskPrices = Array.from(askMap.keys()).sort((a, b) => a - b);
-      const sortedBidPrices = Array.from(bidMap.keys()).sort((a, b) => b - a);
-
-      let askTotal = 0;
-      const aggregatedAsks: OrderBookEntry[] = sortedAskPrices.map((price) => {
-        const size = askMap.get(price) || 0;
-        askTotal += size;
-        return { price, size, total: askTotal };
-      });
-
-      let bidTotal = 0;
-      const aggregatedBids: OrderBookEntry[] = sortedBidPrices.map((price) => {
-        const size = bidMap.get(price) || 0;
-        bidTotal += size;
-        return { price, size, total: bidTotal };
-      });
-
-      if (aggregatedAsks.length === 0 && aggregatedBids.length === 0) {
-        const { fallbackAsks, fallbackBids } = getFallbackRows(
-          currentPrice || 80666.92
-        );
-        setAsks(fallbackAsks);
-        setBids(fallbackBids);
-      } else {
-        setAsks(aggregatedAsks.slice(0, 8));
-        setBids(aggregatedBids.slice(0, 8));
-      }
-    } catch {
-      const { fallbackAsks, fallbackBids } = getFallbackRows(
-        currentPrice || 80666.92
-      );
-      setAsks(fallbackAsks);
-      setBids(fallbackBids);
-    } finally {
-      isFetchingRef.current = false;
-    }
-  };
+  const [bookStatus, setBookStatus] = useState<"loading" | "live" | "unavailable">("loading");
 
   useEffect(() => {
-    fetchOrderBook();
-    const interval = setInterval(fetchOrderBook, 2500);
-    return () => clearInterval(interval);
-  }, [symbol, refreshTrigger, currentPrice]);
+    let cancelled = false;
+    let fetching = false;
+    let request: AbortController | null = null;
+    const load = async () => {
+      if (fetching || cancelled) return;
+      fetching = true;
+      request = new AbortController();
+      const timeout = window.setTimeout(() => request?.abort(), 5000);
+      try {
+        const res = await fetch(`https://data-api.binance.vision/api/v3/depth?symbol=${encodeURIComponent(symbol)}&limit=10`, { signal: request.signal });
+        if (!res.ok) throw new Error("Depth unavailable");
+        const data = await res.json() as { asks: string[][]; bids: string[][] };
+        const rows = (levels: string[][]) => {
+          let total = 0;
+          return levels.slice(0, 8).map(([px, qty]) => {
+            const price = Number(px), size = Number(qty);
+            if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(size) || size < 0) throw new Error("Invalid depth");
+            total += size;
+            return { price, size, total };
+          });
+        };
+        const nextAsks = rows(data.asks), nextBids = rows(data.bids);
+        if (!cancelled) {
+          setAsks(nextAsks);
+          setBids(nextBids);
+          setBookStatus("live");
+        }
+      } catch {
+        if (!cancelled) {
+          setAsks([]);
+          setBids([]);
+          setBookStatus("unavailable");
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        fetching = false;
+      }
+    };
+    setBookStatus("loading");
+    void load();
+    const timer = window.setInterval(load, 10000);
+    return () => { cancelled = true; request?.abort(); window.clearInterval(timer); };
+  }, [symbol, refreshTrigger]);
 
   const maxCumulative = Math.max(
     ...asks.map((a) => a.total),
@@ -142,14 +80,14 @@ export const OrderBook: React.FC<OrderBookProps> = ({
     0.01
   );
 
-  const midPrice = currentPrice || 80666.92;
-  const spread = 0.01;
+  const midPrice = currentPrice;
+  const spread = asks.length && bids.length ? asks[0].price - bids[0].price : null;
 
   return (
     <div className="order-book-card supercoin-card">
       <div className="card-header">
         <h2 className="card-title">Order Book</h2>
-        <span className="live-pill">LIVE</span>
+        <span className="live-pill">{bookStatus === "live" ? "BINANCE SPOT" : bookStatus === "loading" ? "LOADING" : "UNAVAILABLE"}</span>
       </div>
 
       <div className="book-columns-header">
@@ -178,11 +116,11 @@ export const OrderBook: React.FC<OrderBookProps> = ({
       <div className="book-mid-bar">
         <div className="mid-price-group">
           <strong id="mid" className="mid-price text-up">
-            {formatNumber(midPrice)}
+            {midPrice === null ? "—" : formatNumber(midPrice)}
           </strong>
           <span className="mid-arrow">↑</span>
         </div>
-        <span className="spread-label">Spread {spread.toFixed(2)}</span>
+        <span className="spread-label">Spread {spread === null ? "—" : spread.toFixed(2)}</span>
       </div>
 
       <div id="bids" className="book-rows-container">

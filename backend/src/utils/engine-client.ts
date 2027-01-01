@@ -196,105 +196,78 @@ async function executeDirect(
         const qty = Number(payload.qty);
         let price = payload.price != null ? Number(payload.price) : null;
 
-        // Fetch live market price from Binance REST or default fallback
-        let currentMarketPrice = price ?? 65000;
+        // Paper executions still need a genuine quote. Never execute at a
+        // hardcoded price after an upstream failure.
+        let mark: number | null = null;
         try {
           const cleanSymbol = symbol.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
           const tickerRes = await fetch(
-            `https://api.binance.com/api/v3/ticker/price?symbol=${cleanSymbol}`
+            `https://data-api.binance.vision/api/v3/ticker/price?symbol=${cleanSymbol}`,
+            { signal: AbortSignal.timeout(5000) },
           );
           if (tickerRes.ok) {
-            const tickerData = (await tickerRes.json()) as { price: string };
-            currentMarketPrice = parseFloat(tickerData.price);
+            const tickerData = (await tickerRes.json()) as { price?: string };
+            const parsed = Number(tickerData.price);
+            if (Number.isFinite(parsed) && parsed > 0) mark = parsed;
           }
         } catch {
-          // ignore network failure
+          // Report a quote outage instead of inventing an execution price.
         }
-
-        const execPrice =
-          orderType === "MARKET" ? currentMarketPrice : (price ?? currentMarketPrice);
-        const totalCost = execPrice * qty;
-
-        // Check user balance
-        let userBalance = await prisma.balance.findUnique({ where: { userId } });
-        if (!userBalance) {
-          userBalance = await prisma.balance.create({
-            data: { userId, usd: 50000 },
-          });
-        }
-
-        if (orderSide === "BUY" && userBalance.usd < totalCost) {
-          return { correlationId, ok: false, error: "INSUFFICIENT_FUNDS" };
-        }
+        if (mark === null) return { correlationId, ok: false, error: "MARKET_PRICE_UNAVAILABLE" };
 
         const shouldFillImmediately =
           orderType === "MARKET" ||
-          (orderType === "LIMIT" &&
-            ((orderSide === "BUY" && price! >= currentMarketPrice) ||
-              (orderSide === "SELL" && price! <= currentMarketPrice)));
+          (orderType === "LIMIT" && price !== null &&
+            ((orderSide === "BUY" && price >= mark) ||
+              (orderSide === "SELL" && price <= mark)));
+        const execPrice = shouldFillImmediately ? mark : price!;
+        const totalCost = execPrice * qty;
+        if (!Number.isFinite(totalCost) || totalCost <= 0) {
+          return { correlationId, ok: false, error: "INVALID_ORDER_VALUE" };
+        }
 
-        const order = await prisma.order.create({
-          data: {
-            userId,
-            market: symbol,
-            price,
-            qty,
-            type: orderType,
-            side: orderSide,
-            filledQty: shouldFillImmediately ? qty : 0,
-            status: shouldFillImmediately ? "FILLED" : "OPEN",
-          },
-        });
-
-        if (shouldFillImmediately) {
-          await prisma.fill.create({
+        // Reserve/debit cash before creating a buy. This conditional update
+        // prevents concurrent orders from consuming the same available cash.
+        return await prisma.$transaction(async tx => {
+          await tx.balance.upsert({
+            where: { userId },
+            create: { userId, usd: 50000 },
+            update: {},
+          });
+          if (orderSide === "BUY") {
+            const debit = await tx.balance.updateMany({
+              where: { userId, usd: { gte: totalCost } },
+              data: { usd: { decrement: totalCost } },
+            });
+            if (debit.count !== 1) return { correlationId, ok: false, error: "INSUFFICIENT_FUNDS" };
+          }
+          const order = await tx.order.create({
             data: {
-              userId,
-              asset: symbol,
-              qty,
-              price: execPrice,
-              side: orderSide,
-              type: orderType,
-              originalOrderId: order.id,
+              userId, market: symbol, price, qty, type: orderType, side: orderSide,
+              filledQty: shouldFillImmediately ? qty : 0,
+              status: shouldFillImmediately ? "FILLED" : "OPEN",
             },
           });
-
-          const balanceDelta = orderSide === "BUY" ? -totalCost : totalCost;
-          await prisma.balance.update({
-            where: { userId },
-            data: { usd: { increment: balanceDelta } },
-          });
-
+          if (shouldFillImmediately) {
+            await tx.fill.create({
+              data: { userId, asset: symbol, qty, price: execPrice, side: orderSide, type: orderType, originalOrderId: order.id },
+            });
+            if (orderSide === "SELL") {
+              await tx.balance.update({
+                where: { userId },
+                data: { usd: { increment: totalCost } },
+              });
+            }
+            return {
+              correlationId, ok: true,
+              data: { message: "Order executed successfully", orderId: order.id, status: "FILLED", executedPrice: execPrice, executedQty: qty },
+            };
+          }
           return {
-            correlationId,
-            ok: true,
-            data: {
-              message: "Order executed successfully",
-              orderId: order.id,
-              status: "FILLED",
-              executedPrice: execPrice,
-              executedQty: qty,
-            },
+            correlationId, ok: true,
+            data: { message: "Limit order placed successfully", orderId: order.id, status: "OPEN" },
           };
-        }
-
-        // Limit order stays open; lock buying power if BUY
-        if (orderSide === "BUY") {
-          await prisma.balance.update({
-            where: { userId },
-            data: { usd: { decrement: totalCost } },
-          });
-        }
-
-        return {
-          correlationId,
-          ok: true,
-          data: {
-            message: "Limit order placed successfully",
-            orderId: order.id,
-            status: "OPEN",
-          },
-        };
+        });
       }
 
       default:
@@ -305,7 +278,7 @@ async function executeDirect(
     return {
       correlationId,
       ok: false,
-      error: error instanceof Error ? error.message : "server_error",
+      error: "ENGINE_UNAVAILABLE",
     };
   }
 }

@@ -20,6 +20,8 @@ import type { Position } from "./lib/api.js";
 interface TradingDashboardProps {
   currentPrice: number | null;
   balance: number;
+  accountReady: boolean;
+  accountMessage: string;
   positions: Position[];
   pnlUpdates: Record<string, PnLSnapshot>;
   refreshTrigger: number;
@@ -32,6 +34,8 @@ type MobileTab = "all" | "chart" | "ticket" | "book" | "positions";
 const TradingDashboard: React.FC<TradingDashboardProps> = ({
   currentPrice,
   balance,
+  accountReady,
+  accountMessage,
   positions,
   pnlUpdates,
   refreshTrigger,
@@ -81,13 +85,14 @@ const TradingDashboard: React.FC<TradingDashboardProps> = ({
             <PriceChart currentPrice={currentPrice} symbol="BTCUSDT" />
           </div>
           <div className="trade-positions-panel">
-            <PositionsTable
+            {accountReady ? <PositionsTable
               balance={balance}
               positions={positions}
               pnlUpdates={pnlUpdates}
+              refreshTrigger={refreshTrigger}
               onRefreshNeeded={onOrderSuccess}
               onDepositSuccess={onDepositSuccess}
-            />
+            /> : <div className="positions-card supercoin-card empty-panel" role="status">{accountMessage}</div>}
           </div>
         </div>
         <div className="col-book">
@@ -100,6 +105,8 @@ const TradingDashboard: React.FC<TradingDashboardProps> = ({
         <div className="col-ticket">
           <OrderForm
             balance={balance}
+            accountReady={accountReady}
+            accountMessage={accountMessage}
             currentPrice={currentPrice}
             onOrderSuccess={onOrderSuccess}
             onDepositSuccess={onDepositSuccess}
@@ -115,8 +122,10 @@ function AppWithClerk() {
   const { isSignedIn, isLoaded, getToken, signOut } = useAuth();
   const { user } = useUser();
 
-  const [balance, setBalance] = useState<number>(50000);
+  const [balance, setBalance] = useState<number>(0);
   const [positions, setPositions] = useState<Position[]>([]);
+  const [accountReady, setAccountReady] = useState(false);
+  const [accountError, setAccountError] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [activePage, setActivePage] = useState<Page>("trade");
   const [unauthView, setUnauthView] = useState<"trade" | "auth">("trade");
@@ -125,16 +134,21 @@ function AppWithClerk() {
   // Sync Clerk session token to CXE API
   useEffect(() => {
     let isMounted = true;
+    api.logout();
+    api.setSessionTokenProvider(() => isSignedIn ? getToken() : Promise.resolve(null));
+    setAccountReady(false);
+    setAccountError(false);
     async function syncToken() {
       if (isSignedIn) {
         try {
           const t = await getToken();
           if (isMounted) {
             setJwtToken(t);
-            if (t) api.setToken(t);
+            if (!t) setAccountError(true);
           }
         } catch (e) {
           console.error("Failed to acquire Clerk token:", e);
+          if (isMounted) setAccountError(true);
         }
       } else {
         if (isMounted) {
@@ -146,38 +160,44 @@ function AppWithClerk() {
     syncToken();
     return () => {
       isMounted = false;
+      api.setSessionTokenProvider(null);
     };
   }, [isSignedIn, getToken]);
 
   const { status: wsStatus, pnlUpdates, lastUpdate, prices } = useWebSocket(jwtToken);
 
   const fetchData = useCallback(async () => {
-    if (!isSignedIn) return;
+    if (!isSignedIn || !jwtToken) return;
     try {
-      const balanceData = await api.getBalance();
+      const [balanceData, positionsData] = await Promise.all([api.getBalance(), api.getPositions()]);
+      if (!Number.isFinite(balanceData.balance) || !Array.isArray(positionsData.positions)) throw new Error("Invalid account response");
       setBalance(balanceData.balance);
-
-      const positionsData = await api.getPositions();
-      setPositions(positionsData.positions || []);
+      setPositions(positionsData.positions);
+      setAccountReady(true);
+      setAccountError(false);
     } catch (err) {
       console.error("Failed to load user account data:", err);
+      setAccountReady(false);
+      setAccountError(true);
     }
-  }, [isSignedIn]);
+  }, [isSignedIn, jwtToken]);
 
   useEffect(() => {
-    if (isSignedIn) {
+    if (isSignedIn && jwtToken) {
       fetchData();
       const interval = setInterval(fetchData, 4000);
       return () => clearInterval(interval);
     }
-  }, [isSignedIn, fetchData, refreshTrigger]);
+  }, [isSignedIn, jwtToken, fetchData, refreshTrigger]);
 
   const handleLogout = async () => {
     await signOut();
     setJwtToken(null);
     api.logout();
     setPositions([]);
-    setBalance(50000);
+    setBalance(0);
+    setAccountReady(false);
+    setAccountError(false);
     setActivePage("trade");
     setUnauthView("trade");
   };
@@ -193,7 +213,7 @@ function AppWithClerk() {
   };
 
   const btcUpdate = pnlUpdates["BTCUSDT"];
-  const currentPrice = prices["BTCUSDT"] ?? (btcUpdate ? btcUpdate.currentPrice : null);
+  const currentPrice = wsStatus === "connected" ? prices["BTCUSDT"] ?? (btcUpdate ? btcUpdate.currentPrice : null) : null;
 
   if (isLoaded && !isSignedIn && unauthView === "auth") {
     return (
@@ -218,6 +238,9 @@ function AppWithClerk() {
     );
   }
 
+  const accountMessage = !isSignedIn ? "Sign in to view your paper account." : accountError ? "Account data unavailable. Trading is paused while we reconnect." : "Loading your paper account…";
+  const ready = Boolean(isSignedIn && jwtToken && accountReady);
+
   const username =
     user?.username ||
     user?.firstName ||
@@ -240,6 +263,7 @@ function AppWithClerk() {
         isSignedIn={Boolean(isSignedIn)}
         wsStatus={wsStatus}
         balance={balance}
+        balanceAvailable={ready}
         activePage={activePage}
         onNavigate={(page) => setActivePage(page)}
       />
@@ -249,6 +273,8 @@ function AppWithClerk() {
         <TradingDashboard
           currentPrice={currentPrice}
           balance={balance}
+          accountReady={ready}
+          accountMessage={accountMessage}
           positions={positions}
           pnlUpdates={pnlUpdates}
           refreshTrigger={refreshTrigger}
@@ -260,14 +286,14 @@ function AppWithClerk() {
       {/* Page: Portfolio */}
       {activePage === "portfolio" && (
         <main className="account-page">
-          <PortfolioPage balance={balance} positions={positions} pnlUpdates={pnlUpdates} />
+          {ready ? <PortfolioPage balance={balance} positions={positions} pnlUpdates={pnlUpdates} currentPrice={currentPrice} /> : <div className="account-content empty-panel" role="status">{accountMessage}</div>}
         </main>
       )}
 
       {/* Page: Earn */}
       {activePage === "earn" && (
         <main className="account-page">
-          <EarnPage balance={balance} onDepositSuccess={handleDepositSuccess} />
+          {ready ? <EarnPage balance={balance} onDepositSuccess={handleDepositSuccess} /> : <div className="account-content empty-panel" role="status">{accountMessage}</div>}
         </main>
       )}
 
@@ -287,8 +313,10 @@ function AppWithClerk() {
 function AppLegacy() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem("cxe_token"));
   const [username, setUsername] = useState<string | null>(() => localStorage.getItem("cxe_username"));
-  const [balance, setBalance] = useState<number>(50000);
+  const [balance, setBalance] = useState<number>(0);
   const [positions, setPositions] = useState<Position[]>([]);
+  const [accountReady, setAccountReady] = useState(false);
+  const [accountError, setAccountError] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [activePage, setActivePage] = useState<Page>("trade");
   const [unauthView, setUnauthView] = useState<"trade" | "auth">("trade");
@@ -304,13 +332,16 @@ function AppLegacy() {
   const fetchData = useCallback(async () => {
     if (!token) return;
     try {
-      const balanceData = await api.getBalance();
+      const [balanceData, positionsData] = await Promise.all([api.getBalance(), api.getPositions()]);
+      if (!Number.isFinite(balanceData.balance) || !Array.isArray(positionsData.positions)) throw new Error("Invalid account response");
       setBalance(balanceData.balance);
-
-      const positionsData = await api.getPositions();
-      setPositions(positionsData.positions || []);
+      setPositions(positionsData.positions);
+      setAccountReady(true);
+      setAccountError(false);
     } catch (err) {
       console.error("Failed to load user account data:", err);
+      setAccountReady(false);
+      setAccountError(true);
     }
   }, [token]);
 
@@ -338,7 +369,9 @@ function AppLegacy() {
     localStorage.removeItem("cxe_username");
     api.logout();
     setPositions([]);
-    setBalance(50000);
+    setBalance(0);
+    setAccountReady(false);
+    setAccountError(false);
     setActivePage("trade");
     setUnauthView("trade");
   };
@@ -354,7 +387,7 @@ function AppLegacy() {
   };
 
   const btcUpdate = pnlUpdates["BTCUSDT"];
-  const currentPrice = prices["BTCUSDT"] ?? (btcUpdate ? btcUpdate.currentPrice : null);
+  const currentPrice = wsStatus === "connected" ? prices["BTCUSDT"] ?? (btcUpdate ? btcUpdate.currentPrice : null) : null;
 
   if (!token && unauthView === "auth") {
     return (
@@ -379,6 +412,9 @@ function AppLegacy() {
     );
   }
 
+  const accountMessage = !token ? "Sign in to view your paper account." : accountError ? "Account data unavailable. Trading is paused while we reconnect." : "Loading your paper account…";
+  const ready = Boolean(token && accountReady);
+
   return (
     <div
       style={{
@@ -395,6 +431,7 @@ function AppLegacy() {
         isSignedIn={Boolean(token)}
         wsStatus={wsStatus}
         balance={balance}
+        balanceAvailable={ready}
         activePage={activePage}
         onNavigate={(page) => setActivePage(page)}
       />
@@ -403,6 +440,8 @@ function AppLegacy() {
         <TradingDashboard
           currentPrice={currentPrice}
           balance={balance}
+          accountReady={ready}
+          accountMessage={accountMessage}
           positions={positions}
           pnlUpdates={pnlUpdates}
           refreshTrigger={refreshTrigger}
@@ -413,13 +452,13 @@ function AppLegacy() {
 
       {activePage === "portfolio" && (
         <main className="account-page">
-          <PortfolioPage balance={balance} positions={positions} pnlUpdates={pnlUpdates} />
+          {ready ? <PortfolioPage balance={balance} positions={positions} pnlUpdates={pnlUpdates} currentPrice={currentPrice} /> : <div className="account-content empty-panel" role="status">{accountMessage}</div>}
         </main>
       )}
 
       {activePage === "earn" && (
         <main className="account-page">
-          <EarnPage balance={balance} onDepositSuccess={handleDepositSuccess} />
+          {ready ? <EarnPage balance={balance} onDepositSuccess={handleDepositSuccess} /> : <div className="account-content empty-panel" role="status">{accountMessage}</div>}
         </main>
       )}
 

@@ -10,6 +10,7 @@ export async function getApiErrorMessage(response: Response): Promise<string> {
     // A failed serverless invocation can return text instead of JSON.
   }
 
+  if (serverError === 'MARKET_PRICE_UNAVAILABLE') return 'Live market price is unavailable. No order was placed. Try again when the feed reconnects.';
   if (serverError === 'ENGINE_OUTCOME_UNKNOWN') {
     return 'Order outcome is unknown. Check your orders before trying again.';
   }
