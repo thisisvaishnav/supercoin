@@ -1,7 +1,6 @@
 // src/components/OrderForm.tsx - Clean Retro Order Ticket Component
 
 import React, { useState, useEffect } from "react";
-import { api } from "../lib/api.js";
 import confetti from "canvas-confetti";
 
 interface OrderFormProps {
@@ -9,8 +8,8 @@ interface OrderFormProps {
   accountReady: boolean;
   accountMessage: string;
   currentPrice: number | null;
-  onOrderSuccess: () => void;
-  onDepositSuccess: () => void;
+  availableBtc: number;
+  onPlaceOrder: (type: "market" | "limit", side: "buy" | "sell", qty: number, price: number | null) => Promise<{ orderId: number; status: string }>;
 }
 
 const formatNumber = (n: number, d = 2) =>
@@ -24,9 +23,10 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   accountReady,
   accountMessage,
   currentPrice,
-  onOrderSuccess,
+  availableBtc,
+  onPlaceOrder,
 }) => {
-  const [orderType, setOrderType] = useState<"limit" | "market">("limit");
+  const [orderType, setOrderType] = useState<"limit" | "market">("market");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [qty, setQty] = useState<string>("0.0100");
   const [price, setPrice] = useState<string>("");
@@ -50,10 +50,9 @@ export const OrderForm: React.FC<OrderFormProps> = ({
     const pxVal = activePrice;
     if (side === "buy") {
       const targetQty = (balance * (percent / 100)) / pxVal;
-      setQty((Math.floor(targetQty * 10000) / 10000).toFixed(4));
+      setQty((Math.floor(targetQty * 100000000) / 100000000).toFixed(8));
     } else {
-      const maxSell = balance / pxVal;
-      setQty((maxSell * (percent / 100)).toFixed(4));
+      setQty((Math.floor(availableBtc * (percent / 100) * 100000000) / 100000000).toFixed(8));
     }
   };
 
@@ -64,7 +63,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
 
   const numericQty = Number(qty);
   const orderValue = Number.isFinite(numericQty) && validPrice ? numericQty * activePrice : 0;
-  const feeQty = numericQty * 0.00075;
+
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,32 +77,29 @@ export const OrderForm: React.FC<OrderFormProps> = ({
       return;
     }
 
-    if (side === "buy" && orderValue > balance) {
-      setError("Insufficient funds for order.");
-      return;
-    }
+    if (side === "sell" && numericQty > availableBtc) { setError("Insufficient BTC holdings."); return; }
 
     setIsLoading(true);
     try {
-      const res = await api.placeOrder(
+      const res = await onPlaceOrder(
         orderType,
         side,
-        "BTCUSDT",
         numericQty,
         orderType === "limit" ? activePrice : null
       );
 
-      confetti({
-        particleCount: 60,
-        spread: 50,
-        origin: { y: 0.7 },
-        colors: ["#ecbf3c", "#4c8a3c", "#b73234"],
-      });
-
-      setSuccessMsg(`Order accepted: ${res.orderId || "OK"}`);
-      onOrderSuccess();
-    } catch (err: any) {
-      setError(err.message || "Failed to place order.");
+      // Persisted result takes precedence over cosmetic animation failures.
+      setSuccessMsg(res.status === "FILLED" ? `Paper order filled: #${res.orderId}` : `Paper limit order open: #${res.orderId}`);
+      try {
+        confetti({
+          particleCount: 60,
+          spread: 50,
+          origin: { y: 0.7 },
+          colors: ["#ecbf3c", "#4c8a3c", "#b73234"],
+        });
+      } catch { /* Cosmetic only; the order is already persisted. */ }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to place order.");
     } finally {
       setIsLoading(false);
     }
@@ -165,7 +161,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         {/* Available Balance Row */}
         <div className="balance-row">
           <span className="balance-label">Available to trade</span>
-          <strong className="balance-value">{accountReady ? `${formatNumber(balance)} USDC` : "—"}</strong>
+          <strong className="balance-value">{accountReady ? side === "buy" ? `${formatNumber(balance)} USDC` : `${availableBtc.toFixed(8)} BTC` : "—"}</strong>
         </div>
 
         {/* Price Input Field */}
@@ -235,20 +231,21 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         {/* Order Summary Breakdown */}
         <div className="order-summary-box">
           <div className="summary-row">
-            <span className="summary-label">Order value</span>
+            <span className="summary-label">{orderType === "market" ? "Estimated value" : "Limit order value"}</span>
             <span className="summary-val">{formatNumber(orderValue)} USDC</span>
           </div>
           <div className="summary-row">
-            <span className="summary-label">Slippage</span>
-            <span className="summary-val">0.05% (max 0.10%)</span>
+            <span className="summary-label">Execution</span>
+            <span className="summary-val">Simulated at live quote</span>
           </div>
           <div className="summary-row">
-            <span className="summary-label">Est. Fee (0.075%)</span>
-            <span className="summary-val">{feeQty.toFixed(5)} BTC</span>
+            <span className="summary-label">Fees</span>
+            <span className="summary-val">Not modeled</span>
           </div>
         </div>
 
         {/* Error Alert */}
+        {orderType === "limit" && <div role="status" className="form-alert">Limits are evaluated while this account is open in a browser. Closing the browser pauses matching.</div>}
         {!accountReady && <div className="form-alert" role="status">{accountMessage}</div>}
         {error && (
           <div className="form-alert error-alert" role="alert">
