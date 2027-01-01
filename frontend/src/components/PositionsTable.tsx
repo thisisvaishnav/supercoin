@@ -1,7 +1,7 @@
 // src/components/PositionsTable.tsx - Clean Retro Tabs for Chart Section
 
 import React, { useState } from "react";
-import type { Position, AccountOrder, AccountTrade } from "../lib/api.js";
+import type { Position, AccountOrder, AccountTrade } from "../lib/paper-types.js";
 
 interface PositionsTableProps {
   balance: number;
@@ -10,6 +10,7 @@ interface PositionsTableProps {
   positions: Position[];
   currentPrice: number | null;
   openOrders: AccountOrder[];
+  autoCancelled: number[];
   trades: AccountTrade[];
   onCancelOrder: (id: number) => Promise<void>;
 }
@@ -21,7 +22,7 @@ type TabKey =
   | "Trade history";
 
 export const PositionsTable: React.FC<PositionsTableProps> = ({
-  balance, reservedCash, availableBtc, positions, currentPrice, openOrders, trades, onCancelOrder,
+  balance, reservedCash, availableBtc, positions, currentPrice, openOrders, trades, autoCancelled, onCancelOrder,
 }) => {
   const [activeTab, setActiveTab] = useState<TabKey>("Balances");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -138,6 +139,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
           ))}
 
         {(activeTab === "Open orders" || activeTab === "Trade history") && loadError && <div className="form-alert error-alert" role="alert">{loadError}</div>}
+        {activeTab === "Open orders" && autoCancelled.length > 0 && <div role="status" className="form-alert">Limit order{autoCancelled.length === 1 ? "" : "s"} {autoCancelled.map(id => `#${id}`).join(", ")} cancelled because the execution value was below $0.01.</div>}
         {activeTab === "Open orders" &&
           (openOrders.length === 0 ? (
             <div className="empty-panel">

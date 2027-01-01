@@ -1,6 +1,6 @@
 // src/components/OrderForm.tsx - Clean Retro Order Ticket Component
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import confetti from "canvas-confetti";
 
 interface OrderFormProps {
@@ -37,12 +37,6 @@ export const OrderForm: React.FC<OrderFormProps> = ({
 
   const activePrice = orderType === "market" ? currentPrice ?? 0 : Number(price);
   const validPrice = Number.isFinite(activePrice) && activePrice > 0;
-
-  useEffect(() => {
-    if (price === "" && currentPrice) {
-      setPrice(currentPrice.toFixed(2));
-    }
-  }, [currentPrice, price]);
 
   const handlePercentSelect = (percent: number) => {
     setSliderVal(percent);
@@ -152,7 +146,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
             type="button"
             className="type-btn"
             aria-pressed={orderType === "limit"}
-            onClick={() => setOrderType("limit")}
+            onClick={() => { setOrderType("limit"); if (!price && currentPrice) setPrice(currentPrice.toFixed(2)); }}
           >
             Limit
           </button>

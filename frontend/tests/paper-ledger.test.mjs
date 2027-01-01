@@ -66,3 +66,51 @@ test('corrupted or unwriteable storage fails closed instead of resetting or clai
   await assert.rejects(bad.place('market','buy',0.01,null,marketQuote(50000)),/storage/i);
   assert.equal(accountView(bad.read()).balance,50000);
 });
+
+test('a sub-cent crossed limit is cancelled without blocking a valid crossed order', async () => {
+  const a=fixture().account('tiny');
+  const small=await a.place('limit','buy',0.00000010,50000,marketQuote(60000));
+  const regular=await a.place('limit','buy',0.001,50000,marketQuote(60000));
+  assert.equal(await a.match(marketQuote(49999)),true);
+  const s=a.read();
+  assert.equal(s.orders.find(o=>o.id===small.orderId).status,'CANCELLED');
+  assert.equal(s.orders.find(o=>o.id===regular.orderId).status,'FILLED');
+  assert.equal(s.fills.length,1);
+  assert.equal(accountView(s).reservedCash,0);
+  assert.equal(accountView(s).balance,49950);
+});
+
+test('realised profit and equity use purchase cost rather than live price and persist across reload', async () => {
+  const f=fixture(),a=f.account('portfolio');
+  await a.place('market','buy',0.002,null,marketQuote(50000));
+  await a.place('market','sell',0.001,null,marketQuote(60000));
+  const v=accountView(f.account('portfolio').read());
+  assert.equal(v.realizedPnl,10);
+  assert.equal(v.positions[0].avgCost,50000);
+});
+
+test('equity sampling keeps one local sample per UTC day, at most eight, never writes per tick', async () => {
+  const f=fixture(),a=f.account('samples');
+  const now=Date.UTC(2027,0,10,12);
+  for(let i=9;i>=0;i--) await a.sampleEquity(50000,now-i*86400000);
+  const before=f.data.get(paperKey('samples'));
+  assert.equal(await a.sampleEquity(51000,now+1000),false);
+  assert.equal(f.data.get(paperKey('samples')),before);
+  const v=accountView(f.account('samples').read());
+  assert.equal(v.equityHistory.length,8);
+  assert.equal(v.equityHistory[0].day,'2027-01-03');
+  assert.equal(v.equityHistory.at(-1).equity,50000);
+});
+
+test('old localStorage v1 ledger still loads and daily samples include reserved cash', async () => {
+  const f=fixture(),a=f.account('existing');
+  await a.place('market','buy',0.01,null,marketQuote(50000));
+  await a.place('limit','buy',0.01,40000,marketQuote(50000));
+  assert.equal(a.read().equityHistory,undefined);
+  assert.equal(await a.sampleEquity(60000,Date.UTC(2027,0,1,12)),true);
+  const v=accountView(f.account('existing').read());
+  assert.equal(v.equityHistory[0].equity,50100);
+  assert.equal(v.positions[0].avgCost,50000);
+  assert.equal(v.reservedCash,400);
+  assert.equal(v.trades.length,1);
+});

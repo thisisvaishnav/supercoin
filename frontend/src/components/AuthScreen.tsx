@@ -6,15 +6,8 @@
 // 4. Disciplined palette: Charcoal (#242329) & White (#FFFFFF) form, Pixel Yellow (#FFD43B) accents, Orange-Red (#F05B43) warnings.
 // 5. Clean, readable typography; removed progress line and decorative clutter.
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import { SignIn, SignUp } from "@clerk/react";
-import { api } from "../lib/api.js";
-
-interface AuthScreenProps {
-  onAuthSuccess: (token: string, username: string, userId: string | number) => void;
-  hasClerk?: boolean;
-}
-
 /* ─── Pixel Mario Sprite (CSS-drawn) ─── */
 const PixelMario: React.FC<{ running: boolean }> = ({ running }) => (
   <div
@@ -148,94 +141,6 @@ const PixelMario: React.FC<{ running: boolean }> = ({ running }) => (
     />
   </div>
 );
-
-/* ─── Floating Coin Component ─── */
-const FloatingCoin: React.FC<{ x: number; y: number; id: number }> = ({
-  x,
-  y,
-  id,
-}) => (
-  <div
-    key={id}
-    className="floating-coin-pop"
-    style={{
-      position: "absolute",
-      left: x,
-      top: y,
-      fontFamily: "var(--font-press-start)",
-      fontSize: "13px",
-      color: "#FFD43B",
-      textShadow: "2px 2px 0px #000",
-      zIndex: 100,
-      pointerEvents: "none",
-    }}
-  >
-    +1 ★
-  </div>
-);
-
-/* ─── Password Strength Bar (Power-Up Meter) ─── */
-const PowerUpMeter: React.FC<{ password: string }> = ({ password }) => {
-  const getStrength = (pwd: string) => {
-    let score = 0;
-    if (pwd.length >= 4) score++;
-    if (pwd.length >= 8) score++;
-    if (/[A-Z]/.test(pwd)) score++;
-    if (/[0-9]/.test(pwd)) score++;
-    if (/[^A-Za-z0-9]/.test(pwd)) score++;
-    return score;
-  };
-
-  const strength = getStrength(password);
-  const labels = ["", "MUSHROOM", "FIRE FLOWER", "STAR", "SUPER STAR", "INVINCIBLE!"];
-  const colors = [
-    "#333",
-    "#F05B43",
-    "#FF9800",
-    "#FFD43B",
-    "#4CAF50",
-    "#FFD43B",
-  ];
-
-  if (!password) return null;
-
-  return (
-    <div style={{ marginTop: "6px", marginBottom: "4px" }}>
-      <div
-        style={{
-          display: "flex",
-          gap: "3px",
-          height: "6px",
-          marginBottom: "4px",
-        }}
-      >
-        {[1, 2, 3, 4, 5].map((level) => (
-          <div
-            key={level}
-            style={{
-              flex: 1,
-              background: strength >= level ? colors[level] : "#E0E0E0",
-              border: "1px solid #000",
-              transition: "background 0.2s ease",
-            }}
-          />
-        ))}
-      </div>
-      <div
-        style={{
-          fontFamily: "var(--font-mono)",
-          fontSize: "10px",
-          fontWeight: "bold",
-          color: colors[strength],
-          textAlign: "right",
-          letterSpacing: "0.5px",
-        }}
-      >
-        {labels[strength]}
-      </div>
-    </div>
-  );
-};
 
 /* ─── Star Particle (Lightweight & Hardware-Accelerated) ─── */
 const StarParticle: React.FC<{
@@ -516,10 +421,7 @@ const clerkRetroAppearance = {
 };
 
 /* ─── Main Auth Screen ─── */
-export const AuthScreen: React.FC<AuthScreenProps> = ({
-  onAuthSuccess,
-  hasClerk = false,
-}) => {
+export const AuthScreen: React.FC = () => {
   // Sync state with location hash (#sign-up or #sign-in)
   const [isSignUp, setIsSignUp] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
@@ -527,19 +429,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
     return false;
   });
-
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [coinCount, setCoinCount] = useState(0);
-  const [floatingCoins, setFloatingCoins] = useState<
-    { x: number; y: number; id: number }[]
-  >([]);
-  const [marioRunning, setMarioRunning] = useState(false);
-  const [shakeForm, setShakeForm] = useState(false);
-  const coinIdRef = useRef(0);
-  const formRef = useRef<HTMLDivElement>(null);
 
   // Listen to hash changes for deep linking and Clerk view changes
   useEffect(() => {
@@ -549,66 +438,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
-
-  // Coin pop effect on keystroke
-  const spawnCoin = useCallback(() => {
-    const id = coinIdRef.current++;
-    const x = Math.random() * 200 + 40;
-    const y = Math.random() * 80 + 30;
-    setFloatingCoins((prev) => [...prev, { x, y, id }]);
-    setCoinCount((c) => c + 1);
-    setTimeout(() => {
-      setFloatingCoins((prev) => prev.filter((c) => c.id !== id));
-    }, 900);
-  }, []);
-
-  // Mario runs when typing
-  useEffect(() => {
-    if (username || password) {
-      setMarioRunning(true);
-      const timeout = setTimeout(() => setMarioRunning(false), 500);
-      return () => clearTimeout(timeout);
-    }
-  }, [username, password]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!username.trim() || !password) {
-      setError("Username & Password required!");
-      setShakeForm(true);
-      setTimeout(() => setShakeForm(false), 600);
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      if (isSignUp) {
-        const data = await api.signup(username.trim(), password);
-        onAuthSuccess(data.token, data.username, data.userId);
-      } else {
-        const data = await api.signin(username.trim(), password);
-        onAuthSuccess(data.token, data.username, data.userId);
-      }
-    } catch (err: any) {
-      setError(err.message || "Authentication failed!");
-      setShakeForm(true);
-      setTimeout(() => setShakeForm(false), 600);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleToggleMode = () => {
-    const nextSignUp = !isSignUp;
-    setIsSignUp(nextSignUp);
-    window.location.hash = nextSignUp ? "#sign-up" : "#sign-in";
-    setError(null);
-    for (let i = 0; i < 4; i++) {
-      setTimeout(() => spawnCoin(), i * 70);
-    }
-  };
 
   return (
     <div className="auth-screen-root">
@@ -651,19 +480,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       <div className="auth-content-wrapper">
         {/* ── Left Panel: Game Art & Brand Story ── */}
         <div className="auth-art-panel">
-          {/* Floating Coins */}
-          {floatingCoins.map((coin) => (
-            <FloatingCoin key={coin.id} {...coin} />
-          ))}
-
-          {/* Coin Counter HUD */}
-          <div className="coin-hud">
-            <span className="coin-icon">●</span>
-            <span className="coin-label">
-              × {String(coinCount).padStart(3, "0")}
-            </span>
-          </div>
-
           {/* Comic Speech Bubble */}
           <div className="speech-bubble">
             <span className="speech-bubble-text">
@@ -676,7 +492,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           {/* Animated Mario */}
           <div className="mario-character">
-            <PixelMario running={marioRunning} />
+            <PixelMario running={false} />
           </div>
 
           {/* Retro Block Grid */}
@@ -717,10 +533,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         {/* ── Right Panel: Form Card ── */}
         <div className="auth-form-panel">
-          <div
-            ref={formRef}
-            className={`auth-card ${shakeForm ? "shake-animation" : ""}`}
-          >
+          <div className="auth-card">
             {/* Card Coin Badges (Anchored cleanly with room, no clipping) */}
             <div className="card-badge card-badge-left" title="Coins">$</div>
             <div className="card-badge card-badge-right" title="Mystery Block">?</div>
@@ -733,13 +546,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </p>
             </div>
 
-            {/* Error Message */}
-            {error && (
-              <div className="auth-error">★ ERROR: {error.toUpperCase()}</div>
-            )}
-
-            {/* Clerk Authentication Layer or Fallback Form */}
-            {hasClerk ? (
               <div className="clerk-auth-container">
                 {isSignUp ? (
                   <SignUp
@@ -757,70 +563,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   />
                 )}
               </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="legacy-auth-form">
-                <div className="nes-field">
-                  <label className="nes-label">EMAIL / USERNAME</label>
-                  <input
-                    type="text"
-                    className="nes-input"
-                    placeholder="mario@mushroom.kingdom"
-                    value={username}
-                    onChange={(e) => {
-                      setUsername(e.target.value);
-                      spawnCoin();
-                    }}
-                    disabled={isLoading}
-                  />
-                </div>
-
-                <div className="nes-field" style={{ marginBottom: "14px" }}>
-                  <label className="nes-label">PASSWORD</label>
-                  <input
-                    type="password"
-                    className="nes-input"
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      spawnCoin();
-                    }}
-                    disabled={isLoading}
-                  />
-                  <PowerUpMeter password={password} />
-                </div>
-
-                <button
-                  type="submit"
-                  className="auth-submit-btn"
-                  disabled={isLoading}
-                >
-                  <span className="btn-content">
-                    {isLoading ? (
-                      <span className="loading-dots">LOADING</span>
-                    ) : isSignUp ? (
-                      "CONTINUE"
-                    ) : (
-                      "CONTINUE"
-                    )}
-                  </span>
-                </button>
-
-                {/* Legacy Mode Toggle - only shown when Clerk is not handling it */}
-                <div className="auth-toggle">
-                  <span className="auth-toggle-text">
-                    {isSignUp ? "Already a player? " : "New player? "}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleToggleMode}
-                    className="auth-toggle-btn"
-                  >
-                    {isSignUp ? "Sign In" : "Create Account"}
-                  </button>
-                </div>
-              </form>
-            )}
           </div>
         </div>
       </div>

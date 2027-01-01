@@ -10,12 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@clerk/clerk-react": "^5.61.11",
     "@clerk/react": "^6.18.0",
     "@hugeicons/core-free-icons": "^4.3.5",
     "@hugeicons/react": "^1.1.10",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/react-router-dom": "^5.3.3",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
     "hugeicons-react": "^0.4.0",

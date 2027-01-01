@@ -23,7 +23,7 @@ export function KnobSlider({
     const centerY = rect.top + rect.height / 2;
     const dx = clientX - centerX;
     const dy = clientY - centerY;
-    let rad = Math.atan2(dy, dx);
+    const rad = Math.atan2(dy, dx);
     let deg = (rad * 180) / Math.PI + 90;
     if (deg < 0) deg += 360;
 
@@ -49,7 +49,7 @@ export function KnobSlider({
     isDragging.current = false;
     try {
       (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {}
+    } catch { /* Capture may already have been released. */ }
   };
 
   const percent = (value - min) / (max - min);

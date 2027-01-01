@@ -1,17 +1,11 @@
 // src/components/OrderBook.tsx - Clean Retro Order Book Component
 
 import React, { useState, useEffect } from "react";
+import { parseBook, acceptBook } from "../lib/market-depth.js";
+import type { BookSnapshot } from "../lib/market-depth.js";
 
 interface OrderBookProps {
   symbol: string;
-  currentPrice: number | null;
-  refreshTrigger: number;
-}
-
-interface OrderBookEntry {
-  price: number;
-  size: number;
-  total: number;
 }
 
 const formatNumber = (n: number, decimals = 2) =>
@@ -20,59 +14,52 @@ const formatNumber = (n: number, decimals = 2) =>
     maximumFractionDigits: decimals,
   });
 
-export const OrderBook: React.FC<OrderBookProps> = ({
-  symbol,
-  currentPrice,
-  refreshTrigger,
-}) => {
-  const [bids, setBids] = useState<OrderBookEntry[]>([]);
-  const [asks, setAsks] = useState<OrderBookEntry[]>([]);
-  const [bookStatus, setBookStatus] = useState<"loading" | "live" | "unavailable">("loading");
-
+export const OrderBook: React.FC<OrderBookProps> = ({ symbol }) => {
+  const [book, setBook] = useState<BookSnapshot | null>(null);
+  const [bookStatus, setBookStatus] = useState<"loading" | "live" | "snapshot" | "unavailable">("loading");
   useEffect(() => {
-    let cancelled = false;
-    let fetching = false;
-    let request: AbortController | null = null;
+    let stopped = false, fetching = false, receivedAt = 0;
+    let latest: BookSnapshot | null = null;
+    let request: AbortController | null = null, socket: WebSocket | null = null;
+    let reconnect: number | null = null;
+    const accept = (value: unknown, source: "live" | "snapshot") => {
+      if (stopped) return;
+      const next = parseBook(value);
+      const accepted = acceptBook(latest, next);
+      if (accepted !== next) return;
+      latest = next;
+      receivedAt = Date.now();
+      setBook(next); setBookStatus(source);
+    };
     const load = async () => {
-      if (fetching || cancelled) return;
+      if (fetching || stopped || Date.now() - receivedAt < 3000) return;
       fetching = true;
       request = new AbortController();
       const timeout = window.setTimeout(() => request?.abort(), 5000);
+      const started = Date.now();
       try {
         const res = await fetch(`https://data-api.binance.vision/api/v3/depth?symbol=${encodeURIComponent(symbol)}&limit=10`, { signal: request.signal });
         if (!res.ok) throw new Error("Depth unavailable");
-        const data = await res.json() as { asks: string[][]; bids: string[][] };
-        const rows = (levels: string[][]) => {
-          let total = 0;
-          return levels.slice(0, 8).map(([px, qty]) => {
-            const price = Number(px), size = Number(qty);
-            if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(size) || size < 0) throw new Error("Invalid depth");
-            total += size;
-            return { price, size, total };
-          });
-        };
-        const nextAsks = rows(data.asks), nextBids = rows(data.bids);
-        if (!cancelled) {
-          setAsks(nextAsks);
-          setBids(nextBids);
-          setBookStatus("live");
-        }
+        const data: unknown = await res.json();
+        if (receivedAt <= started) accept(data, "snapshot");
       } catch {
-        if (!cancelled) {
-          setAsks([]);
-          setBids([]);
-          setBookStatus("unavailable");
-        }
-      } finally {
-        window.clearTimeout(timeout);
-        fetching = false;
-      }
+        if (!stopped && Date.now() - receivedAt > 10000) { setBook(null); setBookStatus("unavailable"); }
+      } finally { window.clearTimeout(timeout); fetching = false; }
     };
-    setBookStatus("loading");
-    void load();
-    const timer = window.setInterval(load, 10000);
-    return () => { cancelled = true; request?.abort(); window.clearInterval(timer); };
-  }, [symbol, refreshTrigger]);
+    const connect = () => {
+      if (stopped) return;
+      try {
+        socket = new WebSocket(`wss://data-stream.binance.vision:443/ws/${symbol.toLowerCase()}@depth10`);
+        socket.onmessage = event => { try { accept(JSON.parse(event.data), "live"); } catch { /* ignore malformed market frame */ } };
+        socket.onerror = () => { void load(); };
+        socket.onclose = () => { if (!stopped) { void load(); reconnect = window.setTimeout(connect, 3000); } };
+      } catch { void load(); }
+    };
+    connect(); void load();
+    const timer = window.setInterval(()=>{ if (receivedAt && Date.now()-receivedAt>10000) {setBook(null);setBookStatus("unavailable");} void load(); },3000);
+    return () => { stopped = true; request?.abort(); socket?.close(); window.clearInterval(timer); if (reconnect !== null) window.clearTimeout(reconnect); };
+  }, [symbol]);
+  const bids = book?.bids ?? [], asks = book?.asks ?? [];
 
   const maxCumulative = Math.max(
     ...asks.map((a) => a.total),
@@ -80,14 +67,14 @@ export const OrderBook: React.FC<OrderBookProps> = ({
     0.01
   );
 
-  const midPrice = currentPrice;
-  const spread = asks.length && bids.length ? asks[0].price - bids[0].price : null;
+  const midPrice = book?.midpoint ?? null;
+  const spread = book?.spread ?? null;
 
   return (
     <div className="order-book-card supercoin-card">
       <div className="card-header">
         <h2 className="card-title">Order Book</h2>
-        <span className="live-pill">{bookStatus === "live" ? "BINANCE SPOT" : bookStatus === "loading" ? "LOADING" : "UNAVAILABLE"}</span>
+        <span className="live-pill">{bookStatus === "live" ? "BINANCE LIVE DEPTH" : bookStatus === "snapshot" ? "BINANCE SNAPSHOT" : bookStatus === "loading" ? "LOADING" : "UNAVAILABLE"}</span>
       </div>
 
       <div className="book-columns-header">
@@ -118,7 +105,7 @@ export const OrderBook: React.FC<OrderBookProps> = ({
           <strong id="mid" className="mid-price text-up">
             {midPrice === null ? "—" : formatNumber(midPrice)}
           </strong>
-          <span className="mid-arrow">↑</span>
+          <span className="mid-arrow">MID</span>
         </div>
         <span className="spread-label">Spread {spread === null ? "—" : spread.toFixed(2)}</span>
       </div>
