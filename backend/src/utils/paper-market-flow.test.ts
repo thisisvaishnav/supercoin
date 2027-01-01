@@ -22,6 +22,7 @@ const address = server.address();
 assert.ok(address && typeof address !== "string");
 const base = `http://127.0.0.1:${address.port}`;
 const userId = "paper-flow-" + crypto.randomUUID();
+const limitUserId = "paper-limit-" + crypto.randomUUID();
 
 let mark = 100;
 const originalFetch = globalThis.fetch;
@@ -35,10 +36,11 @@ globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init
 after(async () => {
   globalThis.fetch = originalFetch;
   await new Promise<void>(resolve => server.close(() => resolve()));
-  await prisma.fill.deleteMany({ where: { userId } });
-  await prisma.order.deleteMany({ where: { userId } });
-  await prisma.balance.deleteMany({ where: { userId } });
-  await prisma.user.deleteMany({ where: { id: userId } });
+  const testUsers = { in: [userId, limitUserId] };
+  await prisma.fill.deleteMany({ where: { userId: testUsers } });
+  await prisma.order.deleteMany({ where: { userId: testUsers } });
+  await prisma.balance.deleteMany({ where: { userId: testUsers } });
+  await prisma.user.deleteMany({ where: { id: testUsers } });
   await prisma.$disconnect();
 });
 
@@ -63,4 +65,28 @@ test("authenticated paper market buy and partial sell preserve average entry cos
   assert.equal(balanceResponse.status, 200);
   assert.equal((await balanceResponse.json() as any).balance, 49950);
   assert.equal(await prisma.fill.count({ where: { userId } }), 2);
+});
+
+test("authenticated BTC limit buy reserves funds and insufficient funds leaves no order", async () => {
+  mark = 100;
+  await prisma.user.create({ data: { id: limitUserId, balance: { create: { usd: 50000 } } } });
+  const headers = { Authorization: `Bearer ${createToken({ userId: limitUserId })}`, "Content-Type": "application/json" };
+  const order = await fetch(base + "/order", {
+    method: "POST", headers, body: JSON.stringify({ type: "limit", side: "buy", symbol: "BTCUSDT", price: 90, qty: 2 }),
+  });
+  assert.equal(order.status, 200);
+  const orderBody: unknown = await order.json();
+  assert.ok(typeof orderBody === "object" && orderBody !== null && "status" in orderBody);
+  assert.equal(orderBody.status, "OPEN");
+  assert.equal((await prisma.balance.findUniqueOrThrow({ where: { userId: limitUserId } })).usd, 49820);
+  assert.equal(await prisma.fill.count({ where: { userId: limitUserId } }), 0);
+  const rejected = await fetch(base + "/order", {
+    method: "POST", headers, body: JSON.stringify({ type: "market", side: "buy", symbol: "BTCUSDT", qty: 1000 }),
+  });
+  assert.equal(rejected.status, 400);
+  const rejectedBody: unknown = await rejected.json();
+  assert.ok(typeof rejectedBody === "object" && rejectedBody !== null && "error" in rejectedBody);
+  assert.equal(rejectedBody.error, "INSUFFICIENT_FUNDS");
+  assert.equal(await prisma.order.count({ where: { userId: limitUserId } }), 1);
+  assert.equal((await prisma.balance.findUniqueOrThrow({ where: { userId: limitUserId } })).usd, 49820);
 });

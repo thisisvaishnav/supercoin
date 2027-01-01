@@ -51,7 +51,7 @@ export async function connectRedis(): Promise<void> {
 
 export async function pingRedis(): Promise<string> {
   if (redisAvailable && publisher) {
-    return publisher.ping();
+    return String(await publisher.ping());
   }
   return "PONG (serverless-direct)";
 }
@@ -362,7 +362,7 @@ export async function listenForEngineResponses(): Promise<void> {
       const response = await subscriber.brPop(env.responseQueue, 0);
       if (!response) continue;
 
-      const parsedResponse = JSON.parse(response.element) as EngineResponse;
+      const parsedResponse = JSON.parse(String(response.element)) as EngineResponse;
       resolveEngineResponse(parsedResponse);
     } catch (error) {
       if (!redisAvailable) break;
