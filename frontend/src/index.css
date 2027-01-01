@@ -380,19 +380,19 @@ nav.header-nav .nav-link[aria-current="page"] {
 
 main.supercoin-dashboard {
   width: 100%;
-  max-width: 1600px;
   margin: 0 auto;
-  min-height: calc(100vh - 100px);
+  flex: 1 0 auto;
+  min-height: 0;
 }
 
 /* Desktop View (>= 1180px): 3 Columns */
 @media (min-width: 1180px) {
   main.supercoin-dashboard {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) 300px 320px;
+    grid-template-columns: minmax(0, 2.5fr) minmax(265px, 1fr) minmax(285px, 1.06fr);
     gap: 16px;
     padding: 16px 20px;
-    align-items: start;
+    align-items: stretch;
   }
 
   .col-chart {
@@ -402,12 +402,49 @@ main.supercoin-dashboard {
     min-width: 0;
   }
 
-  .col-book {
+  .trade-chart-panel {
+    display: flex;
+    flex: 1 0 auto;
     min-width: 0;
   }
 
-  .col-ticket {
+  .trade-chart-panel .chart-card {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
     min-width: 0;
+  }
+
+  .trade-chart-panel .chart-canvas-container {
+    flex: 1 0 clamp(200px, 28vh, 310px);
+    min-height: clamp(200px, 28vh, 310px);
+    height: auto;
+  }
+
+  .trade-positions-panel {
+    min-width: 0;
+  }
+
+  .trade-positions-panel .responsive-table-wrapper {
+    max-height: clamp(140px, 26vh, 320px);
+    overflow-y: auto;
+  }
+}
+
+/* Compact desktop windows keep the main controls visible without
+   reducing text size or forcing a fixed-height, clipped dashboard. */
+@media (min-width: 1180px) and (max-height: 760px) {
+  main.supercoin-dashboard {
+    padding-block: 10px;
+    gap: 12px;
+  }
+
+  .col-chart {
+    gap: 12px;
+  }
+
+  .supercoin-dashboard .supercoin-card {
+    padding: 12px;
   }
 }
 
@@ -415,10 +452,11 @@ main.supercoin-dashboard {
 @media (min-width: 768px) and (max-width: 1179px) {
   main.supercoin-dashboard {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(min-content, 1fr);
     gap: 16px;
     padding: 16px;
-    align-items: start;
+    align-items: stretch;
   }
 
   .col-chart {
@@ -438,6 +476,46 @@ main.supercoin-dashboard {
     grid-column: span 1;
     min-width: 0;
   }
+}
+
+/* Match the two side panels to the available grid row, without clipping
+   controls on short viewports. Content can still make the page scroll. */
+@media (min-width: 768px) {
+  .supercoin-dashboard :is(.col-book, .col-ticket) {
+    display: flex;
+    min-width: 0;
+  }
+
+  .supercoin-dashboard :is(.order-book-card, .order-ticket-card) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .order-book-card .book-rows-container {
+    flex: 1 0 auto;
+  }
+
+  .order-book-card .book-row {
+    flex: 1 0 auto;
+    align-items: center;
+  }
+
+  .order-ticket-card .order-form-body {
+    flex: 1 0 auto;
+    justify-content: space-between;
+  }
+
+  .order-ticket-card .summary-row {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+}
+
+.supercoin-dashboard + footer.supercoin-footer {
+  width: 100%;
+  max-width: none;
 }
 
 /* Mobile View (< 768px): Fluid 1 Column */
@@ -618,6 +696,11 @@ main.supercoin-dashboard {
   overflow: hidden;
   height: 310px;
   width: 100%;
+}
+
+.chart-canvas-container > div {
+  position: absolute;
+  inset: 0;
 }
 
 @media (max-width: 767px) {

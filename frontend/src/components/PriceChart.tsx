@@ -280,10 +280,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       </div>
 
       <div className="chart-canvas-container">
-        <div
-          ref={chartContainerRef}
-          style={{ width: "100%", height: "100%", minHeight: "260px" }}
-        />
+        <div ref={chartContainerRef} />
       </div>
     </div>
   );

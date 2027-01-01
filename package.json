@@ -9,6 +9,7 @@
     "build": "npm --prefix frontend run build",
     "preview": "npm --prefix frontend run preview",
     "lint": "npm --prefix frontend run lint",
-    "test": "node --test frontend/tests/*.test.mjs"
+    "test": "node --test frontend/tests/*.test.mjs",
+    "test:layout": "node frontend/tests/dashboard-layout.browser.mjs"
   }
 }

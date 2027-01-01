@@ -140,7 +140,7 @@ export function AppShell({ accountId, username, signedIn, authLoaded, hasClerk, 
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh", background: "var(--bg)" }}>
+    <div style={{ display: "flex", flexDirection: "column", minHeight: "100dvh", background: "var(--bg)" }}>
       <Header
         username={username}
         onLogout={() => { setActivePage("trade"); setUnauthView("trade"); onLogout(); }}

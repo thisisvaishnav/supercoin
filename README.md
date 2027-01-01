@@ -17,6 +17,7 @@ npm --prefix frontend ci
 npm run dev
 npm test
 npm run lint
+npm run test:layout # requires Google Chrome (or CHROME_EXECUTABLE)
 npm run build
 ```
 
