@@ -1,17 +1,17 @@
 // src/components/PositionsTable.tsx - Clean Retro Tabs for Chart Section
 
-import React, { useState, useEffect } from "react";
-import { api } from "../lib/api.js";
+import React, { useState } from "react";
 import type { Position, AccountOrder, AccountTrade } from "../lib/api.js";
-import type { PnLSnapshot } from "../hooks/useWebSocket.js";
 
 interface PositionsTableProps {
   balance: number;
+  reservedCash: number;
+  availableBtc: number;
   positions: Position[];
-  pnlUpdates: Record<string, PnLSnapshot>;
-  onRefreshNeeded?: () => void;
-  refreshTrigger: number;
-  onDepositSuccess?: () => void;
+  currentPrice: number | null;
+  openOrders: AccountOrder[];
+  trades: AccountTrade[];
+  onCancelOrder: (id: number) => Promise<void>;
 }
 
 type TabKey =
@@ -21,55 +21,18 @@ type TabKey =
   | "Trade history";
 
 export const PositionsTable: React.FC<PositionsTableProps> = ({
-  balance,
-  positions,
-  pnlUpdates,
-  refreshTrigger,
-  onRefreshNeeded,
+  balance, reservedCash, availableBtc, positions, currentPrice, openOrders, trades, onCancelOrder,
 }) => {
   const [activeTab, setActiveTab] = useState<TabKey>("Balances");
-  const [openOrders, setOpenOrders] = useState<AccountOrder[]>([]);
-  const [trades, setTrades] = useState<AccountTrade[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [cancelling, setCancelling] = useState<number | null>(null);
-  useEffect(() => {
-    if (activeTab !== "Open orders" && activeTab !== "Trade history") return;
-    let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      setLoadError(null);
-      try {
-        if (activeTab === "Open orders") {
-          const result = await api.getOpenOrders();
-          if (!cancelled) setOpenOrders(result.orders);
-        } else {
-          const result = await api.getTrades();
-          if (!cancelled) setTrades(result.trades);
-        }
-      } catch (err) {
-        if (!cancelled) setLoadError(err instanceof Error ? err.message : "Unable to load account data.");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void load();
-    return () => { cancelled = true; };
-  }, [activeTab, refreshTrigger]);
-
   const cancelOrder = async (id: number) => {
     if (cancelling !== null) return;
     setCancelling(id);
     setLoadError(null);
-    try {
-      await api.cancelOrder(id);
-      setOpenOrders(orders => orders.filter(order => order.id !== id));
-      onRefreshNeeded?.();
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Unable to cancel the order.");
-    } finally {
-      setCancelling(null);
-    }
+    try { await onCancelOrder(id); }
+    catch (err) { setLoadError(err instanceof Error ? err.message : "Unable to cancel the order."); }
+    finally { setCancelling(null); }
   };
 
   const tabs: TabKey[] = [
@@ -125,6 +88,8 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
                 </span>
               </div>
             </div>
+            {reservedCash > 0 && <div className="balance-item-row">Reserved cash: ${reservedCash.toFixed(2)}</div>}
+            <div className="balance-item-row">Available BTC: {availableBtc.toFixed(8)}</div>
           </div>
         )}
 
@@ -149,20 +114,20 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
                 </thead>
                 <tbody>
                   {positions.map((pos, i) => {
-                    const mark = pnlUpdates[pos.symbol]?.currentPrice || pos.avgCost;
+                    const mark = currentPrice;
                     const pnl =
-                      (mark - pos.avgCost) * Math.abs(pos.qty) * (pos.side === "LONG" ? 1 : -1);
+                      mark === null ? null : (mark - pos.avgCost) * pos.qty;
                     return (
                       <tr key={i}>
                         <td className="font-semibold">{pos.symbol}</td>
                         <td className={pos.side === "LONG" ? "text-up font-semibold" : "text-dn font-semibold"}>
                           {pos.side}
                         </td>
-                        <td>{Math.abs(pos.qty).toFixed(4)}</td>
+                        <td>{Math.abs(pos.qty).toFixed(8)}</td>
                         <td>${pos.avgCost.toFixed(2)}</td>
-                        <td>${mark.toFixed(2)}</td>
-                        <td className={pnl >= 0 ? "text-up font-semibold" : "text-dn font-semibold"}>
-                          {pnl >= 0 ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`}
+                        <td>{mark === null ? "—" : `$${mark.toFixed(2)}`}</td>
+                        <td className={pnl === null ? "" : pnl >= 0 ? "text-up font-semibold" : "text-dn font-semibold"}>
+                          {pnl === null ? "—" : pnl >= 0 ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`}
                         </td>
                       </tr>
                     );
@@ -173,8 +138,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
           ))}
 
         {(activeTab === "Open orders" || activeTab === "Trade history") && loadError && <div className="form-alert error-alert" role="alert">{loadError}</div>}
-        {(activeTab === "Open orders" || activeTab === "Trade history") && loading && <div className="empty-panel" role="status">Loading account data…</div>}
-        {activeTab === "Open orders" && !loading && !loadError &&
+        {activeTab === "Open orders" &&
           (openOrders.length === 0 ? (
             <div className="empty-panel">
               <span className="empty-title">No open orders</span>
@@ -202,7 +166,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
                         {ord.side}
                       </td>
                       <td className="font-mono">{ord.price ? `$${ord.price.toFixed(2)}` : "MKT"}</td>
-                      <td className="font-mono">{(ord.qty - ord.filledQty).toFixed(4)}</td>
+                      <td className="font-mono">{(ord.qty - ord.filledQty).toFixed(8)}</td>
                       <td><button type="button" className="tab-pill" disabled={cancelling !== null} onClick={() => void cancelOrder(ord.id)}>{cancelling === ord.id ? "Cancelling…" : "Cancel"}</button></td>
                     </tr>
                   ))}
@@ -211,7 +175,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
             </div>
           ))}
 
-        {activeTab === "Trade history" && !loading && !loadError && (trades.length === 0 ? (
+        {activeTab === "Trade history" && (trades.length === 0 ? (
           <div className="empty-panel">
             <span className="empty-title">No recent trades</span>
             <span className="empty-desc">Executed orders will be logged here</span>
@@ -224,7 +188,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
                 <tr key={trade.id}>
                   <td>{trade.asset}</td><td>{trade.side}</td>
                   <td>{trade.price == null ? "—" : `$${trade.price.toFixed(2)}`}</td>
-                  <td>{trade.qty.toFixed(4)}</td><td>{new Date(trade.createdAt).toLocaleString()}</td>
+                  <td>{trade.qty.toFixed(8)}</td><td>{new Date(trade.createdAt).toLocaleString()}</td>
                 </tr>
               ))}</tbody>
             </table>

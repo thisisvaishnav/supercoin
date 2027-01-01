@@ -138,7 +138,7 @@ export const Footer: React.FC<{
       <div className="footer-left">
         <span>Supercoin Exchange v1.0.5</span>
         <span className="footer-separator">•</span>
-        <span>BTC/USDT Perpetual</span>
+        <span>BTC/USDT Paper Spot</span>
       </div>
 
       <div className="footer-right">
@@ -147,7 +147,7 @@ export const Footer: React.FC<{
             className={`status-dot ${isOnline ? "online" : "connecting"}`}
           />
           {wsStatus === "connected"
-            ? "WebSocket connected"
+            ? "Market feed connected"
             : wsStatus === "connecting"
             ? "Connecting..."
             : "Reconnecting..."}

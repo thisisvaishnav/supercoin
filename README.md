@@ -7,12 +7,12 @@
 </h1>
 
 <p align="center">
-  <strong>The most realistic paper trading platform ever built.</strong><br/>
-  Zero risk. Real market data. Institutional-grade matching engine.
+  <strong>Browser-local Bitcoin paper trading simulator.</strong><br/>
+  Virtual funds, public market quotes, and no real cryptocurrency transactions.
 </p>
 
 <p align="center">
-  <a href="#-features"><img src="https://img.shields.io/badge/Features-✨-blue?style=flat-square" /></a>
+  <a href="#-legacy-server-features"><img src="https://img.shields.io/badge/Features-✨-blue?style=flat-square" /></a>
   <a href="#-architecture"><img src="https://img.shields.io/badge/Architecture-🏗️-orange?style=flat-square" /></a>
   <a href="#-tech-stack"><img src="https://img.shields.io/badge/Stack-🔧-green?style=flat-square" /></a>
   <a href="#-getting-started"><img src="https://img.shields.io/badge/Quick%20Start-🚀-red?style=flat-square" /></a>
@@ -20,7 +20,6 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/actions/workflow/status/thisisvaishnav/cxe/ci.yml?branch=main&style=flat-square&label=CI/CD&logo=githubactions&logoColor=white" alt="CI" />
   <img src="https://img.shields.io/badge/runtime-Bun-F9F1E1?style=flat-square&logo=bun&logoColor=black" alt="Bun" />
   <img src="https://img.shields.io/badge/language-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/database-PostgreSQL-336791?style=flat-square&logo=postgresql&logoColor=white" alt="Postgres" />
@@ -33,27 +32,30 @@
 
 ## 🎯 What is Supercoin?
 
-**Supercoin** is a **production-grade paper trading platform** that mirrors the experience of trading on a real centralized exchange — without risking a single dollar.
+Supercoin's deployed web app is a browser-local paper trading simulator. Users sign in with Clerk and receive a new virtual $50,000 account in each browser. The app stores its balance, Bitcoin holdings, open limit orders, fills, and history in localStorage under an account-specific key. Creating and cancelling paper orders never contacts a database or exchange trading API.
 
-Unlike toy simulators that use delayed data and simplified logic, Supercoin connects directly to **Binance's real-time WebSocket streams**, runs a **full in-memory matching engine** with price-time priority, and tracks your **positions, P&L, and balances** tick-by-tick — exactly like a professional trading desk.
+- Prices, order book, and chart data use Binance's documented public market data.
+- Market orders use a fresh quote; buy and sell limits are evaluated while the signed-in account is open. Closing the browser pauses processing.
+- Balances cannot become negative through a normal simulated order, and selling requires owned BTC.
+- Account records do not synchronize across devices. Clearing browser site data removes the local records; historical server accounts are not automatically imported.
+- This is a simulation, not a wallet or an authoritative financial ledger. Local storage can be edited by someone with access to that browser.
 
-> **🏆 Why Supercoin stands out from every other paper trading platform:**
->
-> | Feature | CXE | Competitors |
-> |---|---|---|
-> | Real-time price feeds | ✅ Binance WebSocket (sub-100ms) | ❌ Polling / 15-min delay |
-> | Matching engine | ✅ In-memory, FIFO, price-time priority | ❌ Simple price comparison |
-> | Order types | ✅ Market + Limit with partial fills | ❌ Market only |
-> | Live P&L tracking | ✅ Tick-by-tick unrealized + realized | ❌ End-of-day snapshots |
-> | Position management | ✅ Long/Short with reversals | ❌ Long only |
-> | Order book depth | ✅ Live Binance L2 depth + local orders | ❌ Static or none |
-> | WebSocket streaming | ✅ Authenticated per-user push | ❌ REST polling |
-> | Architecture | ✅ Microservices (Backend → Redis → Engine) | ❌ Monolith |
-> | Deployment | ✅ Docker Compose + CI/CD | ❌ Manual |
+### Run and verify the browser app
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run dev
+node --test frontend/tests/paper-ledger.test.mjs frontend/tests/api-errors.test.mjs
+npm --prefix frontend run build
+```
+
+Set the frontend's Clerk publishable key for sign-in. The live paper trading UI does not require PostgreSQL or Redis.
+
+The following sections document the retained **legacy server and matching-engine architecture**, which is not used by the browser-local paper trading flow. Existing database records were not deleted. GitHub Actions CI/CD workflows have been removed; Vercel deployment remains connected.
 
 ---
 
-## ✨ Features
+## ✨ Legacy server features
 
 ### 🔥 Core Trading Engine
 - **In-Memory Matching Engine** — All order matching happens in RAM with zero database latency. Orders are processed synchronously in strict FIFO order via Redis queues, guaranteeing no race conditions.
@@ -78,19 +80,13 @@ Unlike toy simulators that use delayed data and simplified logic, Supercoin conn
 - **P&L Calculator** — Dedicated engine component that watches all open positions and broadcasts snapshots to Redis pub/sub with 5-minute TTL caching.
 
 ### 🔐 Security & Authentication
-- **JWT Authentication** — Secure signup/signin with bcrypt password hashing and JWT tokens.
+- **Authentication** — The current UI uses Clerk. Legacy password signup/sign-in are intentionally disabled because the retained schema cannot verify passwords.
 - **Protected Endpoints** — All exchange operations require valid JWT Bearer tokens.
 - **WebSocket Auth Handshake** — Clients must authenticate via JWT immediately after WebSocket connection before receiving data.
 
 ### 🚀 DevOps & Infrastructure
 - **Docker Compose** — Single command to spin up the entire stack (Redis, PostgreSQL, Backend, Engine, Frontend).
-- **CI/CD Pipeline** — GitHub Actions workflow with:
-  - Type checking (Backend + Engine)
-  - Unit tests (OrderBook + PositionTracker)
-  - ESLint linting (Frontend)
-  - Production builds
-  - Docker image builds & push to Docker Hub
-  - Automated SSH deployment to production server
+- **Deployment** — GitHub Actions workflows were removed. Vercel remains connected.
 - **Nginx Reverse Proxy** — Frontend serves via Nginx with API proxying for seamless deployment.
 
 ---
@@ -181,7 +177,7 @@ CXE follows a **microservices architecture** where the backend never touches ord
 | **Auth** | JWT + bcrypt | Secure authentication |
 | **Validation** | Zod 4 | Runtime schema validation |
 | **Containerization** | Docker + Docker Compose | One-command deployment |
-| **CI/CD** | GitHub Actions | Automated testing, building, and deployment |
+| **Deployment** | Vercel | No GitHub Actions workflows |
 | **Reverse Proxy** | Nginx | Frontend serving + API proxying |
 | **Price Feed** | Binance WebSocket API | Real-time trade stream + L2 depth |
 
@@ -393,7 +389,8 @@ cd engine && bun run typecheck
 # Lint frontend
 cd frontend && bun run lint
 
-# Full CI pipeline (runs automatically on push via GitHub Actions)
+# Browser-local ledger tests (from repo root)
+node --test frontend/tests/paper-ledger.test.mjs frontend/tests/api-errors.test.mjs
 ```
 
 ---
@@ -439,44 +436,24 @@ cxe/
 │   │   │   ├── EarnPage.tsx       # Deposit & earn page
 │   │   │   └── Layout.tsx         # Header, footer, navigation
 │   │   ├── hooks/
-│   │   │   └── useWebSocket.ts    # WebSocket hook for live data
+│   │   │   ├── useMarketQuote.ts  # Public market data
+│   │   │   └── usePaperAccount.ts # Local account synchronization
 │   │   ├── lib/
-│   │   │   └── api.ts             # Typed REST API client
+│   │   │   ├── paper-ledger.ts    # Versioned browser-local paper account
+│   │   │   └── api.ts             # Legacy REST API client and shared types
 │   │   └── App.tsx                # Root app with routing
 │   ├── nginx.conf                 # Production reverse proxy config
 │   └── Dockerfile
 │
-├── .github/workflows/
-│   └── ci.yml                     # Full CI/CD pipeline
 ├── docker-compose.yml             # Complete stack orchestration
 └── README.md                      # You are here ✨
 ```
 
 ---
 
-## 🔄 CI/CD Pipeline
+## 🔄 Deployment
 
-Every push to `main` or `frontend` triggers the full pipeline:
-
-```
-┌────────────┐   ┌────────────┐   ┌────────────┐
-│  Backend   │   │   Engine   │   │  Frontend  │
-│  Typecheck │   │  Typecheck │   │   ESLint   │
-│            │   │  Unit Test │   │   Build    │
-└──────┬─────┘   └──────┬─────┘   └──────┬─────┘
-       │                │                │
-       └────────┬───────┴────────┬───────┘
-                │                │
-        ┌───────▼────────┐       │
-        │  Docker Build  │       │
-        │  & Push to Hub │       │
-        └───────┬────────┘       │
-                │                │
-        ┌───────▼────────┐       │
-        │  SSH Deploy    │       │
-        │  to Production │       │
-        └────────────────┘
-```
+Vercel builds the site from the GitHub repository. GitHub Actions CI, Docker push, and SSH deployment workflows are removed; run checks locally before publishing changes.
 
 ---
 

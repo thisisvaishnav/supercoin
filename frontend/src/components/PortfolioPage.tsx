@@ -2,13 +2,12 @@
 
 import React from "react";
 import type { Position } from "../lib/api.js";
-import type { PnLSnapshot } from "../hooks/useWebSocket.js";
 import { TrendingUp, TrendingDown, Wallet, BarChart2, PieChart, Activity } from "lucide-react";
 
 interface PortfolioPageProps {
   balance: number;
   positions: Position[];
-  pnlUpdates: Record<string, PnLSnapshot>;
+  reservedCash: number;
   currentPrice: number | null;
 }
 
@@ -47,15 +46,15 @@ const DonutChart: React.FC<{ slices: { pct: number; color: string; label: string
   );
 };
 
-export const PortfolioPage: React.FC<PortfolioPageProps> = ({ balance, positions, pnlUpdates, currentPrice }) => {
-  const marked = positions.map(pos => ({ ...pos, mark: pos.symbol === "BTCUSDT" ? currentPrice : pnlUpdates[pos.symbol]?.currentPrice ?? null }));
+export const PortfolioPage: React.FC<PortfolioPageProps> = ({ balance, positions, reservedCash, currentPrice }) => {
+  const marked = positions.map(pos => ({ ...pos, mark: pos.symbol === "BTCUSDT" ? currentPrice : null }));
   const complete = marked.every(pos => pos.mark != null && Number.isFinite(pos.mark));
   const totalUnrPnL = complete ? marked.reduce((acc, pos) => acc + (pos.mark! - pos.avgCost) * pos.qty, 0) : null;
   // Cash has already been debited/credited for filled orders. Add signed mark
   // value rather than only unrealised profit; open-order reserves are excluded.
-  const netMarkedValue = complete ? balance + marked.reduce((acc, pos) => acc + pos.mark! * pos.qty, 0) : null;
+  const netMarkedValue = complete ? balance + reservedCash + marked.reduce((acc, pos) => acc + pos.mark! * pos.qty, 0) : null;
   const money = (n: number | null) => n === null ? "—" : `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const slices = [{ label: "USDC cash", value: Math.max(0, balance), color: "#2196f3" },
+  const slices = [{ label: "USDC cash", value: Math.max(0, balance + reservedCash), color: "#2196f3" },
     ...marked.filter(pos => pos.mark != null && pos.qty > 0).map(pos => ({ label: pos.symbol, value: pos.qty * pos.mark!, color: "var(--gold)" }))];
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
   const allocation = total > 0 ? slices.filter(slice => slice.value > 0).map(slice => ({ ...slice, pct: slice.value / total * 100 })) : [];
@@ -71,7 +70,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ balance, positions
             MY PORTFOLIO
           </h1>
           <p style={{ fontFamily: "var(--font-mono)", fontSize: "13px", color: "var(--mute)" }}>
-            Current paper account and marked positions (open-order reserves excluded)
+            Current local paper account including reserved cash and marked positions
           </p>
         </div>
         <div
@@ -99,7 +98,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ balance, positions
             icon: <Wallet size={18} />,
             label: "MARKED VALUE",
             value: money(netMarkedValue),
-            sub: "Available cash + marked positions",
+            sub: "Cash, reserves and marked positions",
             color: "var(--ink)",
           },
           {
